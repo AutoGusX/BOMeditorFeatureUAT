@@ -393,6 +393,26 @@ body {
     border-left: 3px solid #007bff;
 }
 
+/* Deviated from Template indicator */
+.bom-table tbody tr.item-deviated {
+    border-left: 3px solid #ffc107 !important; /* Orange/yellow border */
+    position: relative;
+}
+
+.bom-table tbody tr.item-deviated::after {
+    content: "⚠ Deviated from Template";
+    position: absolute;
+    top: 2px;
+    right: 5px;
+    font-size: 10px;
+    color: #ffc107;
+    background-color: rgba(255, 193, 7, 0.2);
+    padding: 2px 6px;
+    border-radius: 3px;
+    z-index: 1;
+    pointer-events: none;
+}
+
 /* Drag and drop visual indicators */
 .bom-table tbody tr.drag-over {
     background-color: rgba(0, 123, 255, 0.3);

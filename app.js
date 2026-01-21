@@ -30,12 +30,19 @@ const appState = {
 function init() {
     // Deep copy initial BOM items and ensure hasChanged is false
     appState.bomItems = JSON.parse(JSON.stringify(initialBomItems));
-    appState.bomItems.forEach(item => {
+    appState.bomItems.forEach((item, index) => {
         item.hasChanged = false;
+        // Strategy 1: Initialize order field (use index as default order)
+        if (item.order === undefined) {
+            item.order = index;
+        }
     });
     appState.originalBomItems = JSON.parse(JSON.stringify(initialBomItems));
-    appState.originalBomItems.forEach(item => {
+    appState.originalBomItems.forEach((item, index) => {
         item.hasChanged = false;
+        if (item.order === undefined) {
+            item.order = index;
+        }
     });
     
     renderBomTable();
@@ -121,6 +128,7 @@ function renderBomTable() {
     updateTableHeader();
     
     const tbody = document.getElementById('bomTableBody');
+    const table = document.getElementById('bomTable');
     tbody.innerHTML = '';
     
     const depth = parseInt(document.getElementById('bomDepth').value);
@@ -416,26 +424,52 @@ function setupTableDropHandlers(tbody) {
     
     // Dragover delegation - handle visual feedback on rows
     tbody.addEventListener('dragover', (e) => {
+        // Strategy 1: Always prevent default to allow drops - CRITICAL for drop to work
+        e.preventDefault();
+        e.stopPropagation(); // Move stopPropagation here to prevent bubbling issues
+        
         // Check if over a BOM row
         const row = e.target.closest('tr.bom-item-row');
         if (!row) {
             // Not over a row, but still allow drop on tbody
-            e.preventDefault();
-            e.dataTransfer.dropEffect = 'move';
+            // For search items, use 'copy' effect; for BOM items, use 'move'
+            const dragSource = appState.dragState.source || 'search';
+            e.dataTransfer.dropEffect = dragSource === 'search' ? 'copy' : 'move';
+            console.log('[DELEGATED DRAGOVER] Over tbody (not a row), dropEffect:', e.dataTransfer.dropEffect);
             return;
         }
         
-        e.preventDefault();
-        e.stopPropagation();
+        // Strategy 1: Check drag state and log
+        const dragState = {
+            isDragging: appState.dragState.isDragging,
+            source: appState.dragState.source,
+            draggedId: appState.dragState.draggedId
+        };
         
         // Use global drag state (Strategy 1 & 2)
         if (!appState.dragState.isDragging) {
-            return; // Not dragging, ignore
+            console.warn('[DELEGATED DRAGOVER] Drag state says not dragging, but dragover fired');
+            // Still allow drop even if state is wrong - might be a timing issue
+            const dragSource = appState.dragState.source || 'search';
+            e.dataTransfer.dropEffect = dragSource === 'search' ? 'copy' : 'move';
+            return;
         }
         
         const dragSource = appState.dragState.source;
         const itemId = row.dataset.itemId;
-        if (!itemId) return;
+        if (!itemId) {
+            console.warn('[DELEGATED DRAGOVER] No itemId on row');
+            e.dataTransfer.dropEffect = dragSource === 'search' ? 'copy' : 'move';
+            return;
+        }
+        
+        // Set drop effect based on source
+        e.dataTransfer.dropEffect = dragSource === 'search' ? 'copy' : 'move';
+        
+        // Only log occasionally to reduce spam (every 10th event)
+        if (Math.random() < 0.1) {
+            console.log('[DELEGATED DRAGOVER] Processing dragover on row:', itemId, 'dropEffect:', e.dataTransfer.dropEffect);
+        }
         
         // Get the row's bounding rect and mouse position relative to row
         const rect = row.getBoundingClientRect();
@@ -506,8 +540,7 @@ function setupTableDropHandlers(tbody) {
         // Store drop zone in data attribute for drop handler (Strategy 2)
         row.dataset.dropZone = dropZone;
         
-        // Set drop effect
-        e.dataTransfer.dropEffect = 'move';
+        // Drop effect already set above based on drag source
     });
     
     // Dragleave delegation
@@ -527,11 +560,24 @@ function setupTableDropHandlers(tbody) {
     
     // Drop delegation - handle drops on rows
     tbody.addEventListener('drop', (e) => {
+        console.log('[DELEGATED DROP] ========== DROP EVENT FIRED ON TBODY ==========');
+        console.log('[DELEGATED DROP] Event details:', {
+            target: e.target,
+            targetTagName: e.target.tagName,
+            targetClassName: e.target.className,
+            currentTarget: e.currentTarget,
+            dragState: JSON.parse(JSON.stringify(appState.dragState)),
+            dataTransferTypes: Array.from(e.dataTransfer.types),
+            dataTransferEffectAllowed: e.dataTransfer.effectAllowed,
+            dataTransferDropEffect: e.dataTransfer.dropEffect
+        });
+        
         e.preventDefault();
         e.stopPropagation();
         
         // Check if dropping on a BOM row
         const row = e.target.closest('tr.bom-item-row');
+        console.log('[DELEGATED DROP] Closest row:', row);
         if (row) {
             const itemId = row.dataset.itemId;
             if (!itemId) {
@@ -592,6 +638,16 @@ function setupTableDropHandlers(tbody) {
         // Check if from search
         const searchItem = appState.searchItems.find(i => i.id === draggedId);
         if (searchItem) {
+            // Strategy 2: Use helper function to check deviation
+            const deviatedFromTemplate = checkIfDeviatedFromTemplate(searchItem);
+            console.log('[TBODY DROP] Search item deviation result:', deviatedFromTemplate);
+            
+            // Strategy 1: Get max order of root items, add 1
+            const rootItems = appState.bomItems.filter(i => !i.parentId);
+            const maxRootOrder = rootItems.length > 0 
+                ? Math.max(...rootItems.map(r => r.order !== undefined ? r.order : 0))
+                : -1;
+            
             // Add as root item
             const newItem = {
                 id: `bom-${appState.nextId++}`,
@@ -604,7 +660,9 @@ function setupTableDropHandlers(tbody) {
                 classification: searchItem.classification,
                 parentId: null,
                 level: 0,
-                hasChanged: true
+                order: maxRootOrder + 1, // Strategy 1: Set order
+                hasChanged: true,
+                deviatedFromTemplate: deviatedFromTemplate // Flag if deviated from template
             };
             appState.bomItems.push(newItem);
             trackItemAdded(newItem);
@@ -670,6 +728,16 @@ function getHierarchicalItems(items, maxDepth) {
         childrenMap.get(item.parentId || 'root').push(item);
     });
     
+    // Strategy 1: Sort siblings by order field before rendering
+    childrenMap.forEach((children, parentId) => {
+        children.sort((a, b) => {
+            // Ensure order is defined (default to 0 if not set)
+            const orderA = a.order !== undefined ? a.order : 0;
+            const orderB = b.order !== undefined ? b.order : 0;
+            return orderA - orderB;
+        });
+    });
+    
     // Recursively add items with hierarchy numbers
     let rootCounter = 0;
     function addItem(item, level, parentPath, childIndex) {
@@ -689,14 +757,14 @@ function getHierarchicalItems(items, maxDepth) {
         item.hierarchyNum = hierarchyNum;
         result.push(item);
         
-        // Get children and add them
+        // Get children and add them (already sorted by order)
         const children = childrenMap.get(item.id) || [];
         children.forEach((child, index) => {
             addItem(child, level + 1, hierarchyNum, index + 1);
         });
     }
     
-    // Add root items
+    // Add root items (already sorted by order)
     const rootChildren = childrenMap.get('root') || [];
     rootChildren.forEach((root, index) => {
         addItem(root, 0, '', index + 1);
@@ -717,6 +785,16 @@ function createBomRow(item) {
     
     if (appState.swapMode && appState.swapItemId === item.id) {
         row.classList.add('item-swapping');
+    }
+    
+    // Add visual indicator for items deviated from template
+    // Strategy 1: Add debug logging
+    console.log('[CREATE ROW] Checking deviation for item:', item.id, item.descriptor, 'deviatedFromTemplate:', item.deviatedFromTemplate);
+    if (item.deviatedFromTemplate) {
+        console.log('[CREATE ROW] Item IS deviated from template - adding item-deviated class');
+        row.classList.add('item-deviated');
+    } else {
+        console.log('[CREATE ROW] Item is NOT deviated (or flag not set)');
     }
     
     // Hierarchy number (1, 1.1, 1.2, etc.)
@@ -1023,9 +1101,43 @@ function createBomRow(item) {
     return row;
 }
 
+// Strategy 2: Helper function to check if item deviates from template
+function checkIfDeviatedFromTemplate(searchItem) {
+    // If template mode is off, no deviation check needed
+    if (!appState.templateMode) {
+        console.log('[DEVIATION CHECK] Template mode off, no deviation check');
+        return false;
+    }
+    
+    console.log('[DEVIATION CHECK] Checking item:', searchItem.descriptor, 'Classification:', searchItem.classification);
+    
+    // Check if there's a template bucket with this classification
+    const matchingTemplateItem = appState.templateBom.find(templateItem => 
+        templateItem.classification === searchItem.classification
+    );
+    
+    if (!matchingTemplateItem) {
+        console.log('[DEVIATION CHECK] Classification not found in template - DEVIATED');
+        return true; // Classification not in template - deviated
+    }
+    
+    // Check if this classification is already filled in the BOM
+    const classificationFilled = appState.bomItems.some(bomItem => 
+        bomItem.classification === searchItem.classification
+    );
+    
+    if (classificationFilled) {
+        console.log('[DEVIATION CHECK] Classification already filled in BOM - DEVIATED (additional item)');
+        return true; // Classification already filled - this is an additional item, deviated
+    } else {
+        console.log('[DEVIATION CHECK] Classification matches unfilled template bucket - NOT DEVIATED');
+        return false; // Matches unfilled template bucket - not deviated
+    }
+}
+
 // Handle Drop (Drag and Drop)
 function handleDrop(draggedId, targetId, targetRow, dropZone = 'add-child') {
-    console.log('handleDrop called:', { draggedId, targetId, dropZone });
+    console.log('[HANDLE DROP] called:', { draggedId, targetId, dropZone });
     
     // Check if dragging from search results first
     const searchItem = appState.searchItems.find(i => i.id === draggedId);
@@ -1036,8 +1148,18 @@ function handleDrop(draggedId, targetId, targetRow, dropZone = 'add-child') {
             return;
         }
         
+        // Strategy 2: Use helper function to check deviation
+        const deviatedFromTemplate = checkIfDeviatedFromTemplate(searchItem);
+        console.log('[HANDLE DROP] Search item deviation result:', deviatedFromTemplate);
+        
         if (dropZone === 'add-child') {
             // Add search item as child of target
+            // Strategy 1: Get max order of target's children, add 1
+            const targetChildren = appState.bomItems.filter(i => i.parentId === targetItem.id);
+            const maxChildOrder = targetChildren.length > 0 
+                ? Math.max(...targetChildren.map(c => c.order !== undefined ? c.order : 0))
+                : -1;
+            
             const newItem = {
                 id: `bom-${appState.nextId++}`,
                 descriptor: searchItem.descriptor,
@@ -1049,7 +1171,9 @@ function handleDrop(draggedId, targetId, targetRow, dropZone = 'add-child') {
                 classification: searchItem.classification,
                 parentId: targetItem.id,
                 level: targetItem.level + 1,
-                hasChanged: true
+                order: maxChildOrder + 1, // Strategy 1: Set order
+                hasChanged: true,
+                deviatedFromTemplate: deviatedFromTemplate // Flag if deviated from template
             };
             appState.bomItems.push(newItem);
             trackItemAdded(newItem);
@@ -1060,6 +1184,21 @@ function handleDrop(draggedId, targetId, targetRow, dropZone = 'add-child') {
             return;
         } else if (dropZone === 'insert-above' || dropZone === 'insert-below') {
             // Add search item as sibling (at same level as target)
+            // Strategy 1: Calculate order based on insert position
+            const siblings = appState.bomItems.filter(i => 
+                i.parentId === targetItem.parentId && i.id !== targetId
+            );
+            const targetOrder = targetItem.order !== undefined ? targetItem.order : 0;
+            
+            let newOrder;
+            if (dropZone === 'insert-above') {
+                // Insert above: set order to target.order - 0.5
+                newOrder = targetOrder - 0.5;
+            } else {
+                // Insert below: set order to target.order + 0.5
+                newOrder = targetOrder + 0.5;
+            }
+            
             const newItem = {
                 id: `bom-${appState.nextId++}`,
                 descriptor: searchItem.descriptor,
@@ -1071,7 +1210,9 @@ function handleDrop(draggedId, targetId, targetRow, dropZone = 'add-child') {
                 classification: searchItem.classification,
                 parentId: targetItem.parentId, // Same parent as target
                 level: targetItem.level,
-                hasChanged: true
+                order: newOrder, // Strategy 1: Set order for sibling positioning
+                hasChanged: true,
+                deviatedFromTemplate: deviatedFromTemplate // Flag if deviated from template
             };
             appState.bomItems.push(newItem);
             trackItemAdded(newItem);
@@ -1113,14 +1254,43 @@ function handleDrop(draggedId, targetId, targetRow, dropZone = 'add-child') {
         // Add as child of target
         draggedItem.parentId = targetItem.id;
         draggedItem.level = targetItem.level + 1;
+        
+        // Strategy 1: Set order to be after all existing children
+        const targetChildren = appState.bomItems.filter(i => 
+            i.parentId === targetItem.id && i.id !== draggedItem.id
+        );
+        const maxChildOrder = targetChildren.length > 0 
+            ? Math.max(...targetChildren.map(c => c.order !== undefined ? c.order : 0))
+            : -1;
+        draggedItem.order = maxChildOrder + 1;
     } else if (dropZone === 'insert-above' || dropZone === 'insert-below') {
         // Insert as sibling (same level as target)
         draggedItem.parentId = targetItem.parentId;
         draggedItem.level = targetItem.level;
+        
+        // Strategy 1: Calculate order based on insert position
+        const targetOrder = targetItem.order !== undefined ? targetItem.order : 0;
+        
+        if (dropZone === 'insert-above') {
+            // Insert above: set order to target.order - 0.5
+            draggedItem.order = targetOrder - 0.5;
+        } else {
+            // Insert below: set order to target.order + 0.5
+            draggedItem.order = targetOrder + 0.5;
+        }
     } else {
         // Default to add as child
         draggedItem.parentId = targetItem.id;
         draggedItem.level = targetItem.level + 1;
+        
+        // Strategy 1: Set order for default case
+        const targetChildren = appState.bomItems.filter(i => 
+            i.parentId === targetItem.id && i.id !== draggedItem.id
+        );
+        const maxChildOrder = targetChildren.length > 0 
+            ? Math.max(...targetChildren.map(c => c.order !== undefined ? c.order : 0))
+            : -1;
+        draggedItem.order = maxChildOrder + 1;
     }
     
     // Update all children's levels
@@ -1286,7 +1456,7 @@ function createSearchResultItem(item) {
         console.log('[DRAG START] Search item:', item.id, item.descriptor);
         
         e.dataTransfer.setData('text/plain', item.id);
-        e.dataTransfer.effectAllowed = 'copy';
+        e.dataTransfer.effectAllowed = 'copy'; // Allow copy for search items
         e.dataTransfer.setData('drag-source', 'search'); // Mark as from search
         div.classList.add('dragging');
         
@@ -1295,6 +1465,8 @@ function createSearchResultItem(item) {
         appState.dragState.source = 'search';
         appState.dragState.draggedId = item.id;
         appState.dragState.draggedItem = item;
+        
+        console.log('[DRAG START] Set drag state:', appState.dragState);
     });
     
     div.addEventListener('dragend', () => {
@@ -1584,7 +1756,17 @@ function handleTemplateDrop(draggedId, templateItem) {
     if (searchItem) {
         // Check if classification matches
         if (searchItem.classification === templateItem.classification) {
-            // Add search item to BOM
+            // Add search item to BOM - matches template bucket, not deviated
+            // Strategy 2: Use helper function (should return false since it matches)
+            const deviatedFromTemplate = checkIfDeviatedFromTemplate(searchItem);
+            console.log('[TEMPLATE DROP] Search item deviation result:', deviatedFromTemplate, '(should be false for matching template)');
+            
+            // Strategy 1: Get max order of root items, add 1
+            const rootItems = appState.bomItems.filter(i => !i.parentId);
+            const maxRootOrder = rootItems.length > 0 
+                ? Math.max(...rootItems.map(r => r.order !== undefined ? r.order : 0))
+                : -1;
+            
             const newItem = {
                 id: `bom-${appState.nextId++}`,
                 descriptor: searchItem.descriptor,
@@ -1596,7 +1778,9 @@ function handleTemplateDrop(draggedId, templateItem) {
                 classification: searchItem.classification,
                 parentId: null,
                 level: 0,
-                hasChanged: true
+                order: maxRootOrder + 1, // Strategy 1: Set order
+                hasChanged: true,
+                deviatedFromTemplate: deviatedFromTemplate // Use helper function result
             };
             appState.bomItems.push(newItem);
             trackItemAdded(newItem);
@@ -1639,6 +1823,12 @@ function searchByClassification(classification) {
 
 // Promote Template Item
 function promoteTemplateItem(templateItem) {
+    // Strategy 1: Get max order of root items, add 1
+    const rootItems = appState.bomItems.filter(i => !i.parentId);
+    const maxRootOrder = rootItems.length > 0 
+        ? Math.max(...rootItems.map(r => r.order !== undefined ? r.order : 0))
+        : -1;
+    
     const newItem = {
         id: `bom-${appState.nextId++}`,
         descriptor: templateItem.descriptor,
@@ -1650,6 +1840,7 @@ function promoteTemplateItem(templateItem) {
         classification: templateItem.classification,
         parentId: null,
         level: 0,
+        order: maxRootOrder + 1, // Strategy 1: Set order
         hasChanged: true
     };
     
@@ -1698,6 +1889,12 @@ function handleCreateItem(e) {
     const urn = document.getElementById('newItemUrn').value || `urn:adsk.plm:tenant.workspace.item:NEW${appState.nextId}`;
     const dmsId = document.getElementById('newItemDmsId').value || `N${appState.nextId}`;
     
+    // Strategy 1: Get max order of root items, add 1
+    const rootItems = appState.bomItems.filter(i => !i.parentId);
+    const maxRootOrder = rootItems.length > 0 
+        ? Math.max(...rootItems.map(r => r.order !== undefined ? r.order : 0))
+        : -1;
+    
     const newItem = {
         id: `bom-${appState.nextId++}`,
         descriptor: descriptor,
@@ -1709,6 +1906,7 @@ function handleCreateItem(e) {
         classification: classification,
         parentId: null,
         level: 0,
+        order: maxRootOrder + 1, // Strategy 1: Set order
         hasChanged: true
     };
     
