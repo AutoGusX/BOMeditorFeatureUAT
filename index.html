@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BOM Editor - Demo</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <!-- Header -->
+    <header class="header">
+        <div class="header-left">
+            <div class="zoom-controls">
+                <span class="zoom-value">100%</span>
+                <button class="zoom-btn" id="zoomIn">+</button>
+                <button class="zoom-btn" id="zoomOut">-</button>
+                <button class="home-btn" title="Home">⌂</button>
+            </div>
+            <div class="view-options">
+                <button class="view-btn active" id="listView">List View</button>
+                <button class="view-btn" id="standardView">Standard</button>
+            </div>
+            <div class="bom-depth">
+                <label>BOM Depth:</label>
+                <input type="range" id="bomDepth" min="1" max="10" value="5">
+                <span id="depthValue">5</span>
+            </div>
+            <div class="total-cost">
+                <span>Total Cost: $<span id="totalCost">0.00</span></span>
+                <span style="margin-left: 20px;">Part Cost: $<span id="totalPartCost">0.00</span></span>
+                <span style="margin-left: 20px;">Factory Cost: $<span id="totalFactoryCost">0.00</span></span>
+            </div>
+        </div>
+        <div class="header-right">
+            <button class="template-toggle" id="templateToggle">
+                <span>Template Mode</span>
+            </button>
+            <button class="promote-all-btn" id="promoteAllBtn" style="display: none;">
+                Promote All Unfilled Items
+            </button>
+            <button class="settings-btn" title="Settings">⚙</button>
+            <button class="save-btn" id="saveBtn">Save</button>
+            <button class="close-btn" title="Close">×</button>
+        </div>
+    </header>
+
+    <!-- Main Content Area -->
+    <div class="main-container">
+        <!-- BOM Table Area -->
+        <div class="bom-area">
+            <div class="columns-selector">
+                <label>Columns:</label>
+                <div class="columns-box">
+                    <span class="column-tag">Descriptor</span>
+                    <span class="column-tag">URN</span>
+                    <span class="column-tag">DMS ID</span>
+                    <span class="column-tag">Quantity</span>
+                    <span class="column-tag">Part Cost</span>
+                    <span class="column-tag">Factory Cost</span>
+                    <span class="column-tag">Classification</span>
+                </div>
+                <span class="columns-hint">Hold Ctrl/Cmd to select multiple columns</span>
+            </div>
+            
+            <div class="bom-table-container">
+                <table class="bom-table" id="bomTable">
+                    <thead>
+                        <tr>
+                            <th class="col-hierarchy-num">Hierarchy</th>
+                            <th class="col-hierarchy"></th>
+                            <th class="col-descriptor">Descriptor</th>
+                            <th class="col-urn">URN</th>
+                            <th class="col-dmsid">DMS ID</th>
+                            <th class="col-quantity">Quantity</th>
+                            <th class="col-partcost">Part Cost</th>
+                            <th class="col-factorycost">Factory Cost</th>
+                            <th class="col-classification">Classification</th>
+                        </tr>
+                    </thead>
+                    <tbody id="bomTableBody">
+                        <!-- BOM items will be rendered here -->
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Search Sidebar -->
+        <div class="search-sidebar" id="searchSidebar">
+            <div class="search-header">
+                <h3>Search Items</h3>
+                <input type="text" class="search-input" id="searchInput" placeholder="Search items...">
+                <div class="search-filters">
+                    <label><input type="radio" name="filter" value="latest" checked> Latest</label>
+                    <label><input type="radio" name="filter" value="all"> All</label>
+                    <label><input type="radio" name="filter" value="working"> Working</label>
+                </div>
+                <button class="search-btn" id="searchBtn">Search</button>
+                <div class="results-count" id="resultsCount">Showing 0 of 0 results</div>
+            </div>
+            <div class="search-results" id="searchResults">
+                <!-- Search results will be rendered here -->
+            </div>
+        </div>
+    </div>
+
+    <!-- Create New Item Modal -->
+    <div class="modal" id="createItemModal" style="display: none;">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2>Create New Item</h2>
+                <button class="modal-close" id="closeCreateModal">×</button>
+            </div>
+            <div class="modal-body">
+                <form id="createItemForm">
+                    <div class="form-group">
+                        <label>Classification:</label>
+                        <input type="text" id="newItemClassification" readonly>
+                    </div>
+                    <div class="form-group">
+                        <label>Part Number/Descriptor:</label>
+                        <input type="text" id="newItemDescriptor" required>
+                    </div>
+                    <div class="form-group">
+                        <label>Part Cost:</label>
+                        <input type="number" id="newItemPartCost" step="0.01" required>
+                    </div>
+                    <div class="form-group">
+                        <label>Factory Cost:</label>
+                        <input type="number" id="newItemFactoryCost" step="0.01" required>
+                    </div>
+                    <div class="form-group">
+                        <label>URN:</label>
+                        <input type="text" id="newItemUrn" placeholder="Auto-generated">
+                    </div>
+                    <div class="form-group">
+                        <label>DMS ID:</label>
+                        <input type="text" id="newItemDmsId" placeholder="Auto-generated">
+                    </div>
+                    <div class="form-actions">
+                        <button type="button" class="btn-cancel" id="cancelCreate">Cancel</button>
+                        <button type="submit" class="btn-submit">Create</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Commit Summary Modal -->
+    <div class="modal" id="commitModal" style="display: none;">
+        <div class="modal-content large-modal">
+            <div class="modal-header">
+                <h2>Review Changes</h2>
+            </div>
+            <div class="modal-body">
+                <div class="changes-summary" id="changesSummary">
+                    <!-- Changes will be displayed here -->
+                </div>
+                <div class="commit-progress" id="commitProgress" style="display: none;">
+                    <div class="progress-text" id="progressText">0 of 0 changes committed</div>
+                    <div class="progress-bar">
+                        <div class="progress-fill" id="progressFill"></div>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn-cancel" id="cancelCommit">Cancel</button>
+                <button class="btn-submit" id="commitBtn">Commit</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="data.js"></script>
+    <script src="app.js"></script>
+</body>
+</html>
