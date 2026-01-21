@@ -23,6 +23,8 @@ body {
     background-color: #2d2d2d;
     border-bottom: 1px solid #404040;
     height: 60px;
+    position: relative;
+    z-index: 1000;
 }
 
 .header-left {
@@ -35,6 +37,14 @@ body {
     display: flex;
     align-items: center;
     gap: 10px;
+    position: relative;
+    z-index: 1001;
+}
+
+.header-right button {
+    position: relative;
+    z-index: 1002;
+    pointer-events: auto;
 }
 
 .zoom-controls {
@@ -94,10 +104,27 @@ body {
     width: 100px;
 }
 
+/* Cost Summary Row */
+.cost-summary-row {
+    background-color: #252525;
+    border-bottom: 1px solid #404040;
+    padding: 8px 20px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
 .total-cost {
-    font-size: 16px;
+    font-size: 18px;
     font-weight: bold;
     color: #007bff;
+    display: flex;
+    gap: 30px;
+    align-items: center;
+}
+
+.total-cost span {
+    white-space: nowrap;
 }
 
 .template-toggle {
@@ -107,6 +134,9 @@ body {
     padding: 8px 15px;
     cursor: pointer;
     border-radius: 3px;
+    position: relative;
+    z-index: 1001;
+    pointer-events: auto;
 }
 
 .template-toggle.active {
@@ -145,6 +175,9 @@ body {
     cursor: pointer;
     border-radius: 3px;
     font-weight: bold;
+    position: relative;
+    z-index: 1001;
+    pointer-events: auto;
 }
 
 .save-btn:hover {
@@ -169,7 +202,7 @@ body {
 /* Main Container */
 .main-container {
     display: flex;
-    height: calc(100vh - 60px);
+    height: calc(100vh - 100px); /* Adjusted for header + cost summary row */
 }
 
 /* BOM Area */
@@ -360,13 +393,100 @@ body {
     border-left: 3px solid #007bff;
 }
 
+/* Drag and drop visual indicators */
 .bom-table tbody tr.drag-over {
     background-color: rgba(0, 123, 255, 0.3);
+}
+
+/* Strategy 1: Simplified CSS selectors - single class selectors for better specificity */
+/* Green highlight for adding new items from search */
+.bom-item-row.drag-from-search.drag-over {
+    background-color: rgba(40, 167, 69, 0.4) !important; /* Green for new items - increased opacity */
+}
+
+.bom-item-row.drag-from-search.drag-over-child {
+    background-color: rgba(40, 167, 69, 0.3) !important; /* Green for new items */
+    border-left: 4px solid #28a745 !important;
+}
+
+.bom-item-row.drag-from-search.drag-over-sibling {
+    background-color: rgba(40, 167, 69, 0.3) !important; /* Green for new items */
+}
+
+/* Orange highlight for rearranging existing BOM items */
+.bom-item-row.drag-from-bom.drag-over {
+    background-color: rgba(255, 193, 7, 0.4) !important; /* Orange for rearranging - increased opacity */
+}
+
+.bom-item-row.drag-from-bom.drag-over-child {
+    background-color: rgba(255, 193, 7, 0.3) !important; /* Orange for rearranging */
+    border-left: 4px solid #ffc107 !important;
+}
+
+.bom-item-row.drag-from-bom.drag-over-sibling {
+    background-color: rgba(255, 193, 7, 0.3) !important; /* Orange for rearranging */
+}
+
+/* Horizontal line indicators for insert above/below */
+.drag-indicator-line {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 3px;
+    background-color: #007bff;
+    z-index: 10;
+    pointer-events: none;
+}
+
+.drag-indicator-line.drag-insert-above {
+    top: 0;
+    border-top: 2px solid #007bff;
+}
+
+.drag-indicator-line.drag-insert-below {
+    bottom: 0;
+    border-bottom: 2px solid #007bff;
+}
+
+/* Green line for new items */
+.drag-from-search .drag-indicator-line {
+    background-color: #28a745;
+    border-color: #28a745;
+}
+
+/* Orange line for rearranging */
+.drag-from-bom .drag-indicator-line {
+    background-color: #ffc107;
+    border-color: #ffc107;
+}
+
+/* Tooltip showing action */
+.drag-tooltip {
+    position: absolute;
+    background-color: #1a1a1a;
+    color: #fff;
+    padding: 6px 12px;
+    border-radius: 4px;
+    font-size: 12px;
+    white-space: nowrap;
+    z-index: 1000;
+    pointer-events: none;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+    border: 1px solid #404040;
+    transform: translateX(-50%);
+    left: 50%;
+}
+
+/* Child indicator - full row highlight with indentation */
+/* Note: Border colors now handled in drag-from-search/drag-from-bom rules above */
+.bom-item-row.drag-over-child {
+    border-left: 4px solid #007bff;
 }
 
 .bom-item-row {
     cursor: move;
     user-select: none;
+    position: relative; /* Strategy 1: Set position relative in CSS for drag indicators */
 }
 
 .bom-item-row.dragging {
@@ -422,15 +542,19 @@ body {
     gap: 5px;
     opacity: 0;
     transition: opacity 0.2s;
-    pointer-events: none;
+    /* Allow pointer events so clicks can bubble to delegated handler on tbody */
+    pointer-events: auto;
 }
 
 .bom-item-row:hover .item-actions {
     opacity: 1;
-    pointer-events: auto;
 }
 
 .item-actions button {
+    cursor: pointer;
+    position: relative;
+    z-index: 10;
+    /* Ensure buttons are always clickable */
     pointer-events: auto;
 }
 
@@ -517,7 +641,19 @@ body {
 
 .search-sidebar.highlight {
     animation: pulse-highlight 2s infinite;
+    border: 2px solid #007bff;
     border-left: 3px solid #ffc107;
+}
+
+.search-result-item.swap-target {
+    background-color: rgba(0, 123, 255, 0.2);
+    border: 2px solid #007bff;
+    cursor: pointer;
+}
+
+.search-result-item.swap-target:hover {
+    background-color: rgba(0, 123, 255, 0.3);
+    transform: scale(1.02);
 }
 
 @keyframes pulse-highlight {

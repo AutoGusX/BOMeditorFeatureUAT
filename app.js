@@ -16,7 +16,14 @@ const appState = {
         quantityChanged: [],
         hierarchyChanged: []
     },
-    nextId: 1000
+    nextId: 1000,
+    // Global drag state (Strategy 1 & 2)
+    dragState: {
+        isDragging: false,
+        source: null, // 'search' or 'bom'
+        draggedId: null,
+        draggedItem: null
+    }
 };
 
 // Initialize Application
@@ -40,13 +47,43 @@ function init() {
 // Setup Event Listeners
 function setupEventListeners() {
     // Template mode toggle
-    document.getElementById('templateToggle').addEventListener('click', toggleTemplateMode);
+    const templateToggle = document.getElementById('templateToggle');
+    if (templateToggle) {
+        templateToggle.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            console.log('Template toggle clicked');
+            toggleTemplateMode();
+        });
+        console.log('Template toggle listener attached');
+    } else {
+        console.error('Template toggle button not found!');
+    }
     
     // Promote all button
-    document.getElementById('promoteAllBtn').addEventListener('click', promoteAllUnfilled);
+    const promoteAllBtn = document.getElementById('promoteAllBtn');
+    if (promoteAllBtn) {
+        promoteAllBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            console.log('Promote all clicked');
+            promoteAllUnfilled();
+        });
+    }
     
     // Save/Commit button
-    document.getElementById('saveBtn').addEventListener('click', showCommitModal);
+    const saveBtn = document.getElementById('saveBtn');
+    if (saveBtn) {
+        saveBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            console.log('Save button clicked');
+            showCommitModal();
+        });
+        console.log('Save button listener attached');
+    } else {
+        console.error('Save button not found!');
+    }
     
     // Search
     document.getElementById('searchBtn').addEventListener('click', performSearch);
@@ -94,8 +131,11 @@ function renderBomTable() {
         tbody.appendChild(row);
     });
     
+    // Set up event delegation for quantity inputs (Strategy 1) - MUST be before drop handlers
+    const tbodyWithDelegation = setupQuantityEventDelegation(tbody);
+    
     // Add drop handler to tbody for adding items at root level
-    setupTableDropHandlers(tbody);
+    setupTableDropHandlers(tbodyWithDelegation);
     
     if (appState.templateMode) {
         // After rendering rows, add placeholder rows for unfilled template items
@@ -138,74 +178,470 @@ function updateTableHeader() {
     }
 }
 
-// Setup drop handlers for table body
-function setupTableDropHandlers(tbody) {
-    // Remove any existing listeners by cloning (avoids duplicate handlers)
+// Setup event delegation for quantity inputs (Strategy 1: Event Delegation)
+function setupQuantityEventDelegation(tbody) {
+    // Remove existing listeners to avoid duplicates
     const oldTbody = tbody;
     const newTbody = oldTbody.cloneNode(true);
     oldTbody.parentNode.replaceChild(newTbody, oldTbody);
     
-    newTbody.addEventListener('dragover', (e) => {
+    // Use event delegation - listen on tbody for all input events
+    newTbody.addEventListener('input', (e) => {
+        // Only handle quantity inputs
+        if (e.target.classList.contains('quantity-input')) {
+            e.stopPropagation();
+            console.log('DELEGATED INPUT EVENT FIRED - value:', e.target.value);
+            
+            // Get item ID from the row
+            const row = e.target.closest('tr');
+            if (!row) return;
+            
+            const itemId = row.dataset.itemId;
+            if (!itemId) {
+                console.error('No itemId found on row');
+                return;
+            }
+            
+            // Get the current item from BOM
+            const currentItem = appState.bomItems.find(i => i.id === itemId);
+            if (!currentItem) {
+                console.error('Item not found in BOM:', itemId);
+                return;
+            }
+            
+            const inputValue = e.target.value.trim();
+            const newQty = inputValue === '' ? 0 : parseFloat(inputValue);
+            
+            if (isNaN(newQty)) {
+                return;
+            }
+            
+            // Get baseline quantity
+            const trackedChange = appState.changes.quantityChanged.find(c => c.id === itemId);
+            const oldQty = trackedChange ? trackedChange.oldQuantity : currentItem.quantity;
+            
+            if (Math.abs(oldQty - newQty) < 0.001) {
+                return;
+            }
+            
+            // Update the item quantity
+            currentItem.quantity = newQty;
+            console.log('Updated BOM item quantity from', oldQty, 'to', newQty);
+            
+            // Track the change
+            trackQuantityChange(currentItem.id, oldQty, newQty);
+            
+            // Add highlight class
+            e.target.classList.add('quantity-changed');
+            e.target.setAttribute('data-changed', 'true');
+            
+            // Update costs
+            updateCosts();
+        }
+    });
+    
+    newTbody.addEventListener('change', (e) => {
+        // Only handle quantity inputs
+        if (e.target.classList.contains('quantity-input')) {
+            e.stopPropagation();
+            console.log('DELEGATED CHANGE EVENT FIRED - value:', e.target.value);
+            
+            // Get item ID from the row
+            const row = e.target.closest('tr');
+            if (!row) return;
+            
+            const itemId = row.dataset.itemId;
+            if (!itemId) return;
+            
+            // Get the current item from BOM
+            const currentItem = appState.bomItems.find(i => i.id === itemId);
+            if (!currentItem) return;
+            
+            const inputValue = e.target.value.trim();
+            const newQty = inputValue === '' ? 0 : parseFloat(inputValue);
+            
+            if (isNaN(newQty)) {
+                const trackedChange = appState.changes.quantityChanged.find(c => c.id === itemId);
+                const resetQty = trackedChange ? trackedChange.oldQuantity : currentItem.quantity;
+                e.target.value = resetQty;
+                currentItem.quantity = resetQty;
+                updateCosts();
+                return;
+            }
+            
+            // Get baseline quantity
+            const trackedChange = appState.changes.quantityChanged.find(c => c.id === itemId);
+            const oldQty = trackedChange ? trackedChange.oldQuantity : currentItem.quantity;
+            
+            // Update the item quantity
+            currentItem.quantity = newQty;
+            
+            // Track the change
+            trackQuantityChange(currentItem.id, oldQty, newQty);
+            
+            // Add highlight class
+            e.target.classList.add('quantity-changed');
+            
+            // Update costs
+            updateCosts();
+            
+            // Re-render to update visual state
+            renderBomTable();
+        }
+    });
+    
+    // Add event delegation for action buttons (delete and swap)
+    newTbody.addEventListener('click', (e) => {
+        // Check if clicking on a delete button
+        if (e.target.classList.contains('delete-btn') || e.target.closest('.delete-btn')) {
+            e.preventDefault();
+            e.stopPropagation();
+            
+            const deleteBtn = e.target.classList.contains('delete-btn') ? e.target : e.target.closest('.delete-btn');
+            console.log('DELEGATED DELETE BUTTON CLICKED');
+            
+            // Get item ID from the row
+            const row = deleteBtn.closest('tr');
+            if (!row) {
+                console.error('No row found for delete button');
+                return;
+            }
+            
+            const itemId = row.dataset.itemId;
+            if (!itemId) {
+                console.error('No itemId found on row');
+                return;
+            }
+            
+            console.log('Deleting item:', itemId);
+            deleteItem(itemId);
+        }
+        
+        // Check if clicking on a swap button
+        if (e.target.classList.contains('swap-btn') || e.target.closest('.swap-btn')) {
+            e.preventDefault();
+            e.stopPropagation();
+            
+            const swapBtn = e.target.classList.contains('swap-btn') ? e.target : e.target.closest('.swap-btn');
+            console.log('DELEGATED SWAP BUTTON CLICKED');
+            
+            // Get item ID from the row
+            const row = swapBtn.closest('tr');
+            if (!row) {
+                console.error('No row found for swap button');
+                return;
+            }
+            
+            const itemId = row.dataset.itemId;
+            if (!itemId) {
+                console.error('No itemId found on row');
+                return;
+            }
+            
+            console.log('Initiating swap for item:', itemId);
+            initiateSwap(itemId);
+        }
+    });
+    
+    return newTbody;
+}
+
+// Setup drop handlers for table body (Strategy 3: Event Delegation)
+function setupTableDropHandlers(tbody) {
+    // Strategy 3: Use event delegation for ALL drag-and-drop events on tbody
+    
+    // Dragstart delegation - handle BOM row drags
+    tbody.addEventListener('dragstart', (e) => {
+        // Only handle if dragging a BOM row (not search items or inputs/buttons)
+        const row = e.target.closest('tr.bom-item-row');
+        if (!row) {
+            return; // Not a BOM row, ignore
+        }
+        
+        // Don't start drag if clicking on input or button
+        if (e.target.tagName === 'INPUT' || e.target.tagName === 'BUTTON') {
+            e.preventDefault();
+            return;
+        }
+        
+        const itemId = row.dataset.itemId;
+        if (!itemId) {
+            console.error('[DELEGATED DRAGSTART] No itemId found on row');
+            return;
+        }
+        
+        const item = appState.bomItems.find(i => i.id === itemId);
+        if (!item) {
+            console.error('[DELEGATED DRAGSTART] Item not found:', itemId);
+            return;
+        }
+        
+        console.log('[DELEGATED DRAGSTART] BOM item:', itemId, item.descriptor);
+        
+        e.dataTransfer.setData('text/plain', itemId);
+        e.dataTransfer.effectAllowed = 'move';
+        row.classList.add('dragging');
+        
+        // Store global drag state (Strategy 1 & 2)
+        appState.dragState.isDragging = true;
+        appState.dragState.source = 'bom';
+        appState.dragState.draggedId = itemId;
+        appState.dragState.draggedItem = item;
+        
+        e.dataTransfer.setData('drag-source', 'bom');
+    });
+    
+    // Dragend delegation
+    tbody.addEventListener('dragend', (e) => {
+        const row = e.target.closest('tr.bom-item-row');
+        if (row) {
+            console.log('[DELEGATED DRAGEND] BOM item');
+            row.classList.remove('dragging');
+        }
+        
+        // Clear global drag state (Strategy 1 & 2)
+        appState.dragState.isDragging = false;
+        appState.dragState.source = null;
+        appState.dragState.draggedId = null;
+        appState.dragState.draggedItem = null;
+        
+        // Remove all drag indicators
+        document.querySelectorAll('.drag-indicator-line, .drag-tooltip').forEach(el => {
+            el.remove();
+        });
+        document.querySelectorAll('.bom-item-row').forEach(r => {
+            r.classList.remove('drag-over', 'drag-over-child', 'drag-over-sibling', 'drag-over-insert-above', 'drag-over-insert-below', 'drag-from-search', 'drag-from-bom');
+        });
+    });
+    
+    // Dragover delegation - handle visual feedback on rows
+    tbody.addEventListener('dragover', (e) => {
+        // Check if over a BOM row
+        const row = e.target.closest('tr.bom-item-row');
+        if (!row) {
+            // Not over a row, but still allow drop on tbody
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'move';
+            return;
+        }
+        
         e.preventDefault();
+        e.stopPropagation();
+        
+        // Use global drag state (Strategy 1 & 2)
+        if (!appState.dragState.isDragging) {
+            return; // Not dragging, ignore
+        }
+        
+        const dragSource = appState.dragState.source;
+        const itemId = row.dataset.itemId;
+        if (!itemId) return;
+        
+        // Get the row's bounding rect and mouse position relative to row
+        const rect = row.getBoundingClientRect();
+        const y = e.clientY - rect.top;
+        const rowHeight = rect.height;
+        
+        // Determine zone: top 30% = insert above, middle 40% = add as child, bottom 30% = insert below
+        const zoneTop = rowHeight * 0.3;
+        const zoneBottom = rowHeight * 0.7;
+        
+        // Remove previous indicators (Strategy 1 - ensure clean state)
+        row.classList.remove('drag-over', 'drag-over-child', 'drag-over-sibling', 'drag-over-insert-above', 'drag-over-insert-below', 'drag-from-search', 'drag-from-bom');
+        const existingIndicator = row.querySelector('.drag-indicator-line');
+        const existingTooltip = row.querySelector('.drag-tooltip');
+        if (existingIndicator) existingIndicator.remove();
+        if (existingTooltip) existingTooltip.remove();
+        
+        // Add source class for color coding (Strategy 1 - simplified)
+        if (dragSource === 'search') {
+            row.classList.add('drag-from-search');
+        } else {
+            row.classList.add('drag-from-bom');
+        }
+        
+        let dropZone = '';
+        let tooltipText = '';
+        let indicatorClass = '';
+        
+        if (y < zoneTop) {
+            // Top zone: Insert above (sibling)
+            dropZone = 'insert-above';
+            tooltipText = dragSource === 'search' ? 'Add as Sibling Above' : 'Move to Position Above';
+            indicatorClass = 'drag-over-insert-above';
+            row.classList.add('drag-over', 'drag-over-sibling', indicatorClass);
+            
+            // Add horizontal line indicator at top
+            const indicator = document.createElement('div');
+            indicator.className = 'drag-indicator-line drag-insert-above';
+            indicator.style.top = '0px';
+            row.appendChild(indicator);
+        } else if (y > zoneBottom) {
+            // Bottom zone: Insert below (sibling)
+            dropZone = 'insert-below';
+            tooltipText = dragSource === 'search' ? 'Add as Sibling Below' : 'Move to Position Below';
+            indicatorClass = 'drag-over-insert-below';
+            row.classList.add('drag-over', 'drag-over-sibling', indicatorClass);
+            
+            // Add horizontal line indicator at bottom
+            const indicator = document.createElement('div');
+            indicator.className = 'drag-indicator-line drag-insert-below';
+            indicator.style.bottom = '0px';
+            row.appendChild(indicator);
+        } else {
+            // Middle zone: Add as child
+            dropZone = 'add-child';
+            tooltipText = dragSource === 'search' ? 'Add as Child Component' : 'Move as Child Component';
+            indicatorClass = 'drag-over-child';
+            row.classList.add('drag-over', 'drag-over-child', indicatorClass);
+        }
+        
+        // Add tooltip
+        const tooltip = document.createElement('div');
+        tooltip.className = 'drag-tooltip';
+        tooltip.textContent = tooltipText;
+        tooltip.style.top = `${y}px`;
+        row.appendChild(tooltip);
+        
+        // Store drop zone in data attribute for drop handler (Strategy 2)
+        row.dataset.dropZone = dropZone;
+        
+        // Set drop effect
         e.dataTransfer.dropEffect = 'move';
     });
     
-    newTbody.addEventListener('drop', (e) => {
+    // Dragleave delegation
+    tbody.addEventListener('dragleave', (e) => {
+        const row = e.target.closest('tr.bom-item-row');
+        if (!row) return;
+        
+        // Only remove if actually leaving the row (not just moving to child element)
+        if (!row.contains(e.relatedTarget)) {
+            row.classList.remove('drag-over', 'drag-over-child', 'drag-over-sibling', 'drag-over-insert-above', 'drag-over-insert-below', 'drag-from-search', 'drag-from-bom');
+            const existingIndicator = row.querySelector('.drag-indicator-line');
+            const existingTooltip = row.querySelector('.drag-tooltip');
+            if (existingIndicator) existingIndicator.remove();
+            if (existingTooltip) existingTooltip.remove();
+        }
+    });
+    
+    // Drop delegation - handle drops on rows
+    tbody.addEventListener('drop', (e) => {
         e.preventDefault();
         e.stopPropagation();
-        const draggedId = e.dataTransfer.getData('text/plain');
-        if (draggedId) {
-            // Check if from search
-            const searchItem = appState.searchItems.find(i => i.id === draggedId);
-            if (searchItem) {
-                // Add as root item
-                const newItem = {
-                    id: `bom-${appState.nextId++}`,
-                    descriptor: searchItem.descriptor,
-                    urn: searchItem.urn,
-                    dmsId: searchItem.dmsId,
-                    quantity: 1,
-                    partCost: searchItem.partCost,
-                    factoryCost: searchItem.factoryCost,
-                    classification: searchItem.classification,
-                    parentId: null,
-                    level: 0,
-                    hasChanged: true
-                };
-                appState.bomItems.push(newItem);
-                trackItemAdded(newItem);
-                markItemChanged(newItem.id);
+        
+        // Check if dropping on a BOM row
+        const row = e.target.closest('tr.bom-item-row');
+        if (row) {
+            const itemId = row.dataset.itemId;
+            if (!itemId) {
+                console.error('[DELEGATED DROP] No itemId found on row');
+                return;
+            }
+            
+            const item = appState.bomItems.find(i => i.id === itemId);
+            if (!item) {
+                console.error('[DELEGATED DROP] Item not found:', itemId);
+                return;
+            }
+            
+            console.log('[DELEGATED DROP] on row for item:', itemId, item.descriptor);
+            
+            // Strategy 2: Use global drag state as primary source, dataTransfer as fallback
+            const draggedId = appState.dragState.draggedId || e.dataTransfer.getData('text/plain');
+            const dropZone = row.dataset.dropZone || 'add-child'; // Default to add-child if not set
+            
+            console.log('[DELEGATED DROP] draggedId:', draggedId, 'dropZone:', dropZone, 'targetId:', itemId);
+            
+            // Remove visual indicators
+            row.classList.remove('drag-over', 'drag-over-child', 'drag-over-sibling', 'drag-over-insert-above', 'drag-over-insert-below', 'drag-from-search', 'drag-from-bom');
+            const existingIndicator = row.querySelector('.drag-indicator-line');
+            const existingTooltip = row.querySelector('.drag-tooltip');
+            if (existingIndicator) existingIndicator.remove();
+            if (existingTooltip) existingTooltip.remove();
+            
+            // Strategy 2: Validation
+            if (!draggedId) {
+                console.error('[DELEGATED DROP] No draggedId found');
+                return;
+            }
+            
+            if (draggedId === itemId) {
+                console.warn('[DELEGATED DROP] Cannot drop item on itself');
+                return;
+            }
+            
+            if (!dropZone) {
+                console.error('[DELEGATED DROP] No dropZone found');
+                return;
+            }
+            
+            console.log('[DELEGATED DROP] Calling handleDrop with:', { draggedId, targetId: itemId, dropZone });
+            handleDrop(draggedId, itemId, row, dropZone);
+            return;
+        }
+        
+        // Drop on tbody (empty space) - add as root item
+        console.log('[DELEGATED DROP] on tbody (empty space)');
+        const draggedId = appState.dragState.draggedId || e.dataTransfer.getData('text/plain');
+        if (!draggedId) {
+            console.error('[DELEGATED DROP] No draggedId found for tbody drop');
+            return;
+        }
+        
+        // Check if from search
+        const searchItem = appState.searchItems.find(i => i.id === draggedId);
+        if (searchItem) {
+            // Add as root item
+            const newItem = {
+                id: `bom-${appState.nextId++}`,
+                descriptor: searchItem.descriptor,
+                urn: searchItem.urn,
+                dmsId: searchItem.dmsId,
+                quantity: 1,
+                partCost: searchItem.partCost,
+                factoryCost: searchItem.factoryCost,
+                classification: searchItem.classification,
+                parentId: null,
+                level: 0,
+                hasChanged: true
+            };
+            appState.bomItems.push(newItem);
+            trackItemAdded(newItem);
+            markItemChanged(newItem.id);
+            updateCosts();
+            renderBomTable();
+            renderSearchResults();
+        } else {
+            // Move BOM item to root
+            const draggedItem = appState.bomItems.find(i => i.id === draggedId);
+            if (draggedItem) {
+                const oldParentId = draggedItem.parentId;
+                draggedItem.parentId = null;
+                draggedItem.level = 0;
+                
+                // Update all children's levels
+                function updateChildLevels(parentId, newLevel) {
+                    appState.bomItems.forEach(child => {
+                        if (child.parentId === parentId) {
+                            child.level = newLevel + 1;
+                            updateChildLevels(child.id, child.level);
+                        }
+                    });
+                }
+                updateChildLevels(draggedItem.id, draggedItem.level);
+                
+                if (oldParentId !== null) {
+                    trackHierarchyChange(draggedItem.id, oldParentId, null);
+                    markItemChanged(draggedItem.id);
+                }
                 updateCosts();
                 renderBomTable();
-                renderSearchResults();
-            } else {
-                // Move BOM item to root
-                const draggedItem = appState.bomItems.find(i => i.id === draggedId);
-                if (draggedItem) {
-                    const oldParentId = draggedItem.parentId;
-                    draggedItem.parentId = null;
-                    draggedItem.level = 0;
-                    
-                    // Update all children's levels
-                    function updateChildLevels(parentId, newLevel) {
-                        appState.bomItems.forEach(child => {
-                            if (child.parentId === parentId) {
-                                child.level = newLevel + 1;
-                                updateChildLevels(child.id, child.level);
-                            }
-                        });
-                    }
-                    updateChildLevels(draggedItem.id, draggedItem.level);
-                    
-                    if (oldParentId !== null) {
-                        trackHierarchyChange(draggedItem.id, oldParentId, null);
-                        markItemChanged(draggedItem.id);
-                    }
-                    updateCosts();
-                    renderBomTable();
-                }
             }
         }
+        
+        // Remove any visual indicators
+        document.querySelectorAll('.drag-indicator-line, .drag-tooltip').forEach(el => el.remove());
     });
 }
 
@@ -272,7 +708,7 @@ function getHierarchicalItems(items, maxDepth) {
 function createBomRow(item) {
     const row = document.createElement('tr');
     row.className = 'bom-item-row';
-    row.dataset.itemId = item.id;
+    row.dataset.itemId = item.id; // Critical: Store item ID on row for event delegation
     row.draggable = true;
     
     if (item.hasChanged) {
@@ -397,47 +833,84 @@ function createBomRow(item) {
         }
     });
     
+    // Verify the item exists in the main BOM (not just template)
+    const itemInBom = appState.bomItems.find(i => i.id === item.id);
+    if (!itemInBom) {
+        console.warn('WARNING: Item', item.id, item.descriptor, 'not found in main BOM! Skipping event listeners.');
+        // Don't attach listeners to template-only items
+        qtyCell.appendChild(qtyInput);
+        row.appendChild(qtyCell);
+        return row; // Return early - this is likely a template placeholder
+    }
+    
+    // Test that listener is attached
+    console.log('Setting up quantity input for item:', item.id, 'initial value:', item.quantity, 'CONFIRMED IN BOM');
+    
+    // Handle input events (fires while typing) - don't re-render table here!
     qtyInput.addEventListener('input', (e) => {
-        // Get the current item
+        e.stopPropagation(); // Prevent row drag from interfering
+        console.log('QUANTITY INPUT EVENT FIRED - item:', item.id, 'value:', e.target.value);
+        
+        // Get the current item from the actual BOM (not template)
         const currentItem = appState.bomItems.find(i => i.id === item.id);
         if (!currentItem) {
-            console.error('Item not found:', item.id);
+            console.error('Item not found in BOM:', item.id);
             return;
         }
         
         const inputValue = e.target.value.trim();
         const newQty = inputValue === '' ? 0 : parseFloat(inputValue);
         
+        console.log('Parsed quantity:', newQty, 'isNaN:', isNaN(newQty), 'current item qty:', currentItem.quantity);
+        
         // Only process if it's a valid number
         if (isNaN(newQty)) {
+            console.log('Skipping - not a valid number');
             return;
         }
         
-        // Get the baseline quantity (original before this edit session)
-        const oldQty = baselineQty;
+        // Get the baseline quantity - use original from tracked change or current baseline
+        const trackedChange = appState.changes.quantityChanged.find(c => c.id === item.id);
+        const oldQty = trackedChange ? trackedChange.oldQuantity : (baselineQty || currentItem.quantity);
         
-        // Update the item quantity immediately
+        console.log('Baseline quantity:', oldQty, 'New quantity:', newQty);
+        
+        // Only update if different (with small epsilon for floating point)
+        if (Math.abs(oldQty - newQty) < 0.001) {
+            console.log('Quantities are the same, skipping update');
+            return;
+        }
+        
+        // Update the item quantity immediately in the BOM
+        const previousQty = currentItem.quantity;
         currentItem.quantity = newQty;
+        console.log('Updated BOM item quantity from', previousQty, 'to', currentItem.quantity);
         
         // Track the change (comparing to baseline, not current)
         trackQuantityChange(currentItem.id, oldQty, newQty);
+        console.log('Tracked quantity change');
         
         // Add highlight class - force it
         qtyInput.classList.add('quantity-changed');
         qtyInput.setAttribute('data-changed', 'true');
+        console.log('Added quantity-changed class, classes:', qtyInput.className);
         
-        // Update costs immediately - force update
+        // Update costs immediately (but don't re-render table - that would destroy the input!)
+        console.log('Calling updateCosts()');
         updateCosts();
         
-        // Debug
-        console.log('Quantity changed:', currentItem.descriptor, 'from', oldQty, 'to', newQty);
+        console.log('Quantity input change complete:', currentItem.descriptor, 'from', oldQty, 'to', newQty);
     });
     
+    // Handle change events (fires when input loses focus or Enter is pressed)
     qtyInput.addEventListener('change', (e) => {
-        // Get the current item
+        e.stopPropagation();
+        console.log('QUANTITY CHANGE EVENT FIRED - item:', item.id, 'value:', e.target.value);
+        
+        // Get the current item from the actual BOM
         const currentItem = appState.bomItems.find(i => i.id === item.id);
         if (!currentItem) {
-            console.error('Item not found:', item.id);
+            console.error('Item not found in BOM:', item.id);
             return;
         }
         
@@ -446,14 +919,17 @@ function createBomRow(item) {
         
         if (isNaN(newQty)) {
             // Reset to baseline if invalid
-            qtyInput.value = baselineQty;
-            currentItem.quantity = baselineQty;
+            const trackedChange = appState.changes.quantityChanged.find(c => c.id === item.id);
+            const resetQty = trackedChange ? trackedChange.oldQuantity : baselineQty;
+            qtyInput.value = resetQty;
+            currentItem.quantity = resetQty;
             updateCosts();
             return;
         }
         
         // Get the baseline quantity
-        const oldQty = baselineQty;
+        const trackedChange = appState.changes.quantityChanged.find(c => c.id === item.id);
+        const oldQty = trackedChange ? trackedChange.oldQuantity : baselineQty;
         
         // Update the item quantity
         currentItem.quantity = newQty;
@@ -467,9 +943,17 @@ function createBomRow(item) {
         // Update costs
         updateCosts();
         
-        // Re-render to update visual state (highlight will be preserved via state check)
+        // Update baseline for next edit session
+        baselineQty = newQty;
+        
+        // Now it's safe to re-render since user is done editing
+        console.log('Re-rendering table after quantity change');
         renderBomTable();
     });
+    
+    // Test that listeners are attached
+    console.log('Quantity input listeners attached for item:', item.id, 'input value:', qtyInput.value);
+    
     qtyCell.appendChild(qtyInput);
     row.appendChild(qtyCell);
     
@@ -518,63 +1002,41 @@ function createBomRow(item) {
     deleteBtn.addEventListener('click', (e) => {
         e.preventDefault();
         e.stopPropagation();
+        console.log('Delete button clicked for item:', item.id);
         deleteItem(item.id);
+    });
+    
+    // Also add mousedown to test if button is receiving events
+    deleteBtn.addEventListener('mousedown', (e) => {
+        e.stopPropagation();
+        console.log('Delete button mousedown for item:', item.id);
     });
     actionsDiv.appendChild(deleteBtn);
     
     actionsCell.appendChild(actionsDiv);
     row.appendChild(actionsCell);
     
-    // Drag and drop handlers
-    row.addEventListener('dragstart', (e) => {
-        // Only start drag if not clicking on input or button
-        if (e.target.tagName === 'INPUT' || e.target.tagName === 'BUTTON') {
-            e.preventDefault();
-            return;
-        }
-        e.dataTransfer.setData('text/plain', item.id);
-        e.dataTransfer.effectAllowed = 'move';
-        row.classList.add('dragging');
-    });
-    
-    row.addEventListener('dragend', () => {
-        row.classList.remove('dragging');
-    });
-    
-    row.addEventListener('dragover', (e) => {
-        e.preventDefault();
-        e.dataTransfer.dropEffect = 'move';
-        row.classList.add('drag-over');
-    });
-    
-    row.addEventListener('dragleave', (e) => {
-        // Only remove if actually leaving the row (not just moving to child element)
-        if (!row.contains(e.relatedTarget)) {
-            row.classList.remove('drag-over');
-        }
-    });
-    
-    row.addEventListener('drop', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        row.classList.remove('drag-over');
-        
-        const draggedId = e.dataTransfer.getData('text/plain');
-        if (draggedId) {
-            handleDrop(draggedId, item.id, row);
-        }
-    });
+    // Strategy 3: Make row draggable, but handlers will be delegated to tbody
+    row.draggable = true;
+    row.dataset.itemId = item.id; // Ensure itemId is set for delegation
     
     return row;
 }
 
 // Handle Drop (Drag and Drop)
-function handleDrop(draggedId, targetId, targetRow) {
+function handleDrop(draggedId, targetId, targetRow, dropZone = 'add-child') {
+    console.log('handleDrop called:', { draggedId, targetId, dropZone });
+    
     // Check if dragging from search results first
     const searchItem = appState.searchItems.find(i => i.id === draggedId);
     if (searchItem) {
         const targetItem = appState.bomItems.find(i => i.id === targetId);
-        if (targetItem) {
+        if (!targetItem) {
+            console.error('Target item not found:', targetId);
+            return;
+        }
+        
+        if (dropZone === 'add-child') {
             // Add search item as child of target
             const newItem = {
                 id: `bom-${appState.nextId++}`,
@@ -596,14 +1058,41 @@ function handleDrop(draggedId, targetId, targetRow) {
             renderBomTable();
             renderSearchResults();
             return;
+        } else if (dropZone === 'insert-above' || dropZone === 'insert-below') {
+            // Add search item as sibling (at same level as target)
+            const newItem = {
+                id: `bom-${appState.nextId++}`,
+                descriptor: searchItem.descriptor,
+                urn: searchItem.urn,
+                dmsId: searchItem.dmsId,
+                quantity: 1,
+                partCost: searchItem.partCost,
+                factoryCost: searchItem.factoryCost,
+                classification: searchItem.classification,
+                parentId: targetItem.parentId, // Same parent as target
+                level: targetItem.level,
+                hasChanged: true
+            };
+            appState.bomItems.push(newItem);
+            trackItemAdded(newItem);
+            markItemChanged(newItem.id);
+            updateCosts();
+            renderBomTable();
+            renderSearchResults();
+            return;
         }
     }
     
-    // Move BOM item
+    // Move BOM item (rearranging existing item)
     const draggedItem = appState.bomItems.find(i => i.id === draggedId);
     const targetItem = appState.bomItems.find(i => i.id === targetId);
     
-    if (!draggedItem || !targetItem || draggedId === targetId) return;
+    if (!draggedItem || !targetItem || draggedId === targetId) {
+        console.log('Invalid drop:', { draggedItem: !!draggedItem, targetItem: !!targetItem, sameItem: draggedId === targetId });
+        return;
+    }
+    
+    console.log('Moving BOM item:', draggedItem.descriptor, 'to', dropZone, 'of', targetItem.descriptor);
     
     // Prevent moving item to be its own child
     function isDescendant(itemId, potentialAncestorId) {
@@ -617,10 +1106,22 @@ function handleDrop(draggedId, targetId, targetRow) {
         return; // Can't move parent to be child of its descendant
     }
     
-    // Move within BOM
+    // Move within BOM based on drop zone
     const oldParentId = draggedItem.parentId;
-    draggedItem.parentId = targetItem.id;
-    draggedItem.level = targetItem.level + 1;
+    
+    if (dropZone === 'add-child') {
+        // Add as child of target
+        draggedItem.parentId = targetItem.id;
+        draggedItem.level = targetItem.level + 1;
+    } else if (dropZone === 'insert-above' || dropZone === 'insert-below') {
+        // Insert as sibling (same level as target)
+        draggedItem.parentId = targetItem.parentId;
+        draggedItem.level = targetItem.level;
+    } else {
+        // Default to add as child
+        draggedItem.parentId = targetItem.id;
+        draggedItem.level = targetItem.level + 1;
+    }
     
     // Update all children's levels
     function updateChildLevels(parentId, newLevel) {
@@ -644,13 +1145,17 @@ function handleDrop(draggedId, targetId, targetRow) {
 
 // Calculate Costs
 function updateCosts() {
+    console.log('updateCosts() called');
     // Reset totals at the start - this is critical!
     let totalPartCost = 0;
     let totalFactoryCost = 0;
     
+    console.log('BOM items count:', appState.bomItems.length);
+    
     // Ensure all quantities are valid numbers
-    appState.bomItems.forEach(item => {
+    appState.bomItems.forEach((item, index) => {
         if (typeof item.quantity !== 'number' || isNaN(item.quantity)) {
+            console.log(`Item ${index} (${item.id}) has invalid quantity, setting to 0`);
             item.quantity = 0;
         }
         if (typeof item.partCost !== 'number' || isNaN(item.partCost)) {
@@ -704,18 +1209,27 @@ function updateCosts() {
     const partCost = totalPartCost.toFixed(2);
     const factoryCost = totalFactoryCost.toFixed(2);
     
+    console.log('Calculated costs - Part:', partCost, 'Factory:', factoryCost, 'Total:', totalCost);
+    console.log('DOM elements - totalCostEl:', totalCostEl, 'totalPartCostEl:', totalPartCostEl, 'totalFactoryCostEl:', totalFactoryCostEl);
+    
     if (totalCostEl) {
         totalCostEl.textContent = totalCost;
+        console.log('Updated totalCost element to:', totalCost);
+    } else {
+        console.error('totalCostEl not found!');
     }
     if (totalPartCostEl) {
         totalPartCostEl.textContent = partCost;
+        console.log('Updated totalPartCost element to:', partCost);
+    } else {
+        console.error('totalPartCostEl not found!');
     }
     if (totalFactoryCostEl) {
         totalFactoryCostEl.textContent = factoryCost;
+        console.log('Updated totalFactoryCost element to:', factoryCost);
+    } else {
+        console.error('totalFactoryCostEl not found!');
     }
-    
-    // Debug log to verify calculation
-    console.log('Costs updated - Part:', partCost, 'Factory:', factoryCost, 'Total:', totalCost);
 }
 
 // Render Search Results
@@ -769,21 +1283,53 @@ function createSearchResultItem(item) {
     
     // Drag handlers
     div.addEventListener('dragstart', (e) => {
+        console.log('[DRAG START] Search item:', item.id, item.descriptor);
+        
         e.dataTransfer.setData('text/plain', item.id);
         e.dataTransfer.effectAllowed = 'copy';
+        e.dataTransfer.setData('drag-source', 'search'); // Mark as from search
         div.classList.add('dragging');
+        
+        // Store global drag state (Strategy 1 & 2)
+        appState.dragState.isDragging = true;
+        appState.dragState.source = 'search';
+        appState.dragState.draggedId = item.id;
+        appState.dragState.draggedItem = item;
     });
     
     div.addEventListener('dragend', () => {
+        console.log('[DRAG END] Search item');
         div.classList.remove('dragging');
+        
+        // Clear global drag state (Strategy 1 & 2)
+        appState.dragState.isDragging = false;
+        appState.dragState.source = null;
+        appState.dragState.draggedId = null;
+        appState.dragState.draggedItem = null;
+        
+        // Remove all drag indicators
+        document.querySelectorAll('.drag-indicator-line, .drag-tooltip').forEach(el => {
+            el.remove();
+        });
+        document.querySelectorAll('.bom-item-row').forEach(r => {
+            r.classList.remove('drag-over', 'drag-over-child', 'drag-over-sibling', 'drag-over-insert-above', 'drag-over-insert-below', 'drag-from-search', 'drag-from-bom');
+        });
     });
     
     // Click handler for swap mode
-    div.addEventListener('click', () => {
+    div.addEventListener('click', (e) => {
+        e.stopPropagation();
         if (appState.swapMode && appState.swapItemId) {
+            console.log('Search result clicked in swap mode, swapping item:', appState.swapItemId, 'with:', item.descriptor);
             swapItem(appState.swapItemId, item);
         }
     });
+    
+    // Visual feedback when in swap mode
+    if (appState.swapMode) {
+        div.classList.add('swap-target');
+        div.style.cursor = 'pointer';
+    }
     
     // Note: Drop handling is done on the table rows and tbody, not here
     // The dragstart sets the data, and the drop handlers in the table will pick it up
@@ -1177,19 +1723,29 @@ function handleCreateItem(e) {
 
 // Swap Functionality
 function initiateSwap(itemId) {
+    console.log('Initiating swap for item:', itemId);
     appState.swapMode = true;
     appState.swapItemId = itemId;
     
     // Highlight search sidebar
     const sidebar = document.getElementById('searchSidebar');
-    sidebar.classList.add('highlight');
+    if (sidebar) {
+        sidebar.classList.add('highlight');
+        console.log('Search sidebar highlighted');
+    }
     
+    // Re-render to show visual feedback
     renderBomTable();
+    renderSearchResults(); // Re-render search results to show swap-target class
 }
 
 function swapItem(itemId, replacementItem) {
+    console.log('Swapping item:', itemId, 'with:', replacementItem.descriptor);
     const item = appState.bomItems.find(i => i.id === itemId);
-    if (!item) return;
+    if (!item) {
+        console.error('Item not found for swap:', itemId);
+        return;
+    }
     
     const oldDescriptor = item.descriptor;
     
@@ -1207,19 +1763,25 @@ function swapItem(itemId, replacementItem) {
     appState.swapItemId = null;
     
     const sidebar = document.getElementById('searchSidebar');
-    sidebar.classList.remove('highlight');
+    if (sidebar) {
+        sidebar.classList.remove('highlight');
+    }
     
     updateCosts();
     renderBomTable();
+    renderSearchResults(); // Re-render to remove swap-target class
+    console.log('Swap completed successfully');
 }
 
 // Delete Item
 function deleteItem(itemId) {
+    console.log('deleteItem called with itemId:', itemId);
     const item = appState.bomItems.find(i => i.id === itemId);
     if (!item) {
         console.error('Item not found:', itemId);
         return;
     }
+    console.log('Deleting item:', item.descriptor);
     
     // Find all children recursively
     function findChildren(parentId) {

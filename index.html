@@ -25,11 +25,6 @@
                 <input type="range" id="bomDepth" min="1" max="10" value="5">
                 <span id="depthValue">5</span>
             </div>
-            <div class="total-cost">
-                <span>Total Cost: $<span id="totalCost">0.00</span></span>
-                <span style="margin-left: 20px;">Part Cost: $<span id="totalPartCost">0.00</span></span>
-                <span style="margin-left: 20px;">Factory Cost: $<span id="totalFactoryCost">0.00</span></span>
-            </div>
         </div>
         <div class="header-right">
             <button class="template-toggle" id="templateToggle">
@@ -43,6 +38,14 @@
             <button class="close-btn" title="Close">×</button>
         </div>
     </header>
+    <!-- Cost Summary Row -->
+    <div class="cost-summary-row">
+        <div class="total-cost">
+            <span>Total Cost: $<span id="totalCost">0.00</span></span>
+            <span style="margin-left: 20px;">Part Cost: $<span id="totalPartCost">0.00</span></span>
+            <span style="margin-left: 20px;">Factory Cost: $<span id="totalFactoryCost">0.00</span></span>
+        </div>
+    </div>
 
     <!-- Main Content Area -->
     <div class="main-container">
