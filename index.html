@@ -20,6 +20,12 @@
                 <button class="view-btn active" id="listView">List View</button>
                 <button class="view-btn" id="standardView">Standard</button>
             </div>
+            <div class="item-details-toggle">
+                <label class="toggle-label" title="Show pane with item properties when you click an item">
+                    <input type="checkbox" id="itemDetailsToggle" aria-label="Item Details">
+                    <span>Item Details</span>
+                </label>
+            </div>
             <div class="bom-depth">
                 <label>BOM Depth:</label>
                 <input type="range" id="bomDepth" min="1" max="10" value="5">
@@ -105,6 +111,17 @@
             </div>
             <div class="search-results" id="searchResults">
                 <!-- Search results will be rendered here -->
+            </div>
+        </div>
+
+        <!-- Item Details Pane (right of search, visible when Item Details toggle is on) -->
+        <div class="item-details-pane" id="itemDetailsPane" aria-hidden="true">
+            <div class="item-details-pane-inner">
+                <h3 class="item-details-title">Item Details</h3>
+                <div class="item-details-content" id="itemDetailsContent">
+                    <p class="item-details-empty" id="itemDetailsEmpty">Click an item in the BOM or search to view details.</p>
+                    <div class="item-details-fields" id="itemDetailsFields" style="display: none;"></div>
+                </div>
             </div>
         </div>
     </div>
