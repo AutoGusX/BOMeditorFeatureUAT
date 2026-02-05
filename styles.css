@@ -144,6 +144,31 @@ body {
     border-color: #007bff;
 }
 
+.undo-btn,
+.redo-btn {
+    background-color: #404040;
+    border: 1px solid #555;
+    color: #e0e0e0;
+    padding: 8px 12px;
+    cursor: pointer;
+    border-radius: 3px;
+    font-size: 14px;
+    position: relative;
+    z-index: 1001;
+    pointer-events: auto;
+}
+
+.undo-btn:hover:not(:disabled),
+.redo-btn:hover:not(:disabled) {
+    background-color: #505050;
+}
+
+.undo-btn:disabled,
+.redo-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
 .promote-all-btn {
     background-color: #28a745;
     border: 1px solid #28a745;
@@ -555,6 +580,25 @@ body {
     background-color: rgba(40, 167, 69, 0.2);
     border: 2px solid #28a745;
     box-shadow: 0 0 5px rgba(40, 167, 69, 0.5);
+}
+
+.quantity-input.quantity-invalid {
+    background-color: rgba(220, 53, 69, 0.3);
+    border-color: #dc3545;
+    border-width: 2px;
+}
+
+/* UOM Column */
+.col-uom {
+    width: 80px;
+    text-align: center;
+    padding: 10px;
+}
+
+.bom-table td.col-uom {
+    text-align: center;
+    font-size: 13px;
+    color: #b0b0b0;
 }
 
 .item-actions {

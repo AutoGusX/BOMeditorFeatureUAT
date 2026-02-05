@@ -1,5 +1,11 @@
 // Demo Data for BOM Editor - Bike Assembly
 
+// Available UOM values
+const UOM_VALUES = ["EACH", "FT", "IN", "M", "CM", "MM", "L", "GAL", "LB", "KG", "OZ"];
+
+// UOMs that require integer quantities
+const INTEGER_UOMS = ["EACH", "PCS", "UNIT"];
+
 // Initial BOM Items (partially finished bike assembly)
 const initialBomItems = [
   {
@@ -8,6 +14,7 @@ const initialBomItems = [
     urn: "urn:adsk.plm:tenant.workspace.item:BIKE001",
     dmsId: "20001",
     quantity: 1,
+    uom: "EACH",
     partCost: 250.00,
     factoryCost: 200.00,
     classification: "Frame Component - Frame",
@@ -21,6 +28,7 @@ const initialBomItems = [
     urn: "urn:adsk.plm:tenant.workspace.item:BIKE010",
     dmsId: "20010",
     quantity: 1,
+    uom: "EACH",
     partCost: 45.00,
     factoryCost: 35.00,
     classification: "Frame Component - Handlebar",
@@ -34,6 +42,7 @@ const initialBomItems = [
     urn: "urn:adsk.plm:tenant.workspace.item:BIKE020",
     dmsId: "20020",
     quantity: 1,
+    uom: "EACH",
     partCost: 120.00,
     factoryCost: 96.00,
     classification: "Wheel Component - Front Wheel",
@@ -47,6 +56,7 @@ const initialBomItems = [
     urn: "urn:adsk.plm:tenant.workspace.item:BIKE030",
     dmsId: "20030",
     quantity: 1,
+    uom: "EACH",
     partCost: 25.00,
     factoryCost: 20.00,
     classification: "Gear Train Component - Chain",
@@ -60,6 +70,7 @@ const initialBomItems = [
     urn: "urn:adsk.plm:tenant.workspace.item:BIKE033",
     dmsId: "20033",
     quantity: 1,
+    uom: "EACH",
     partCost: 120.00,
     factoryCost: 96.00,
     classification: "Gear Train Component - Crankset",
@@ -79,7 +90,8 @@ const searchItems = [
     dmsId: "20001",
     partCost: 250.00,
     factoryCost: 200.00,
-    classification: "Frame Component - Frame"
+    classification: "Frame Component - Frame",
+    uom: "EACH"
   },
   {
     id: "search-2",
@@ -88,7 +100,8 @@ const searchItems = [
     dmsId: "20002",
     partCost: 300.00,
     factoryCost: 240.00,
-    classification: "Frame Component - Frame"
+    classification: "Frame Component - Frame",
+    uom: "EACH"
   },
   {
     id: "search-3",
@@ -97,7 +110,8 @@ const searchItems = [
     dmsId: "20003",
     partCost: 275.00,
     factoryCost: 220.00,
-    classification: "Frame Component - Frame"
+    classification: "Frame Component - Frame",
+    uom: "EACH"
   },
   // Frame Component - Handlebar (3 items)
   {
@@ -107,7 +121,8 @@ const searchItems = [
     dmsId: "20010",
     partCost: 45.00,
     factoryCost: 35.00,
-    classification: "Frame Component - Handlebar"
+    classification: "Frame Component - Handlebar",
+    uom: "EACH"
   },
   {
     id: "search-5",
@@ -116,7 +131,8 @@ const searchItems = [
     dmsId: "20011",
     partCost: 55.00,
     factoryCost: 44.00,
-    classification: "Frame Component - Handlebar"
+    classification: "Frame Component - Handlebar",
+    uom: "EACH"
   },
   {
     id: "search-6",
@@ -125,7 +141,8 @@ const searchItems = [
     dmsId: "20012",
     partCost: 40.00,
     factoryCost: 32.00,
-    classification: "Frame Component - Handlebar"
+    classification: "Frame Component - Handlebar",
+    uom: "EACH"
   },
   // Frame Component - Seat Post (2 items)
   {
@@ -135,7 +152,8 @@ const searchItems = [
     dmsId: "20020",
     partCost: 30.00,
     factoryCost: 24.00,
-    classification: "Frame Component - Seat Post"
+    classification: "Frame Component - Seat Post",
+    uom: "EACH"
   },
   {
     id: "search-8",
@@ -144,7 +162,8 @@ const searchItems = [
     dmsId: "20021",
     partCost: 85.00,
     factoryCost: 68.00,
-    classification: "Frame Component - Seat Post"
+    classification: "Frame Component - Seat Post",
+    uom: "EACH"
   },
   // Frame Component - Fork (3 items)
   {
@@ -154,7 +173,8 @@ const searchItems = [
     dmsId: "20040",
     partCost: 180.00,
     factoryCost: 144.00,
-    classification: "Frame Component - Fork"
+    classification: "Frame Component - Fork",
+    uom: "EACH"
   },
   {
     id: "search-10",
@@ -163,7 +183,8 @@ const searchItems = [
     dmsId: "20041",
     partCost: 250.00,
     factoryCost: 200.00,
-    classification: "Frame Component - Fork"
+    classification: "Frame Component - Fork",
+    uom: "EACH"
   },
   {
     id: "search-11",
@@ -172,7 +193,8 @@ const searchItems = [
     dmsId: "20042",
     partCost: 120.00,
     factoryCost: 96.00,
-    classification: "Frame Component - Fork"
+    classification: "Frame Component - Fork",
+    uom: "EACH"
   },
   // Frame Component - Stem (2 items)
   {
@@ -182,7 +204,8 @@ const searchItems = [
     dmsId: "20041",
     partCost: 35.00,
     factoryCost: 28.00,
-    classification: "Frame Component - Stem"
+    classification: "Frame Component - Stem",
+    uom: "EACH"
   },
   {
     id: "search-13",
@@ -191,7 +214,8 @@ const searchItems = [
     dmsId: "20042",
     partCost: 50.00,
     factoryCost: 40.00,
-    classification: "Frame Component - Stem"
+    classification: "Frame Component - Stem",
+    uom: "EACH"
   },
   // Wheel Component - Front Wheel (3 items)
   {
@@ -201,7 +225,8 @@ const searchItems = [
     dmsId: "20020",
     partCost: 120.00,
     factoryCost: 96.00,
-    classification: "Wheel Component - Front Wheel"
+    classification: "Wheel Component - Front Wheel",
+    uom: "EACH"
   },
   {
     id: "search-15",
@@ -210,7 +235,8 @@ const searchItems = [
     dmsId: "20021",
     partCost: 200.00,
     factoryCost: 160.00,
-    classification: "Wheel Component - Front Wheel"
+    classification: "Wheel Component - Front Wheel",
+    uom: "EACH"
   },
   {
     id: "search-16",
@@ -219,7 +245,8 @@ const searchItems = [
     dmsId: "20022",
     partCost: 100.00,
     factoryCost: 80.00,
-    classification: "Wheel Component - Front Wheel"
+    classification: "Wheel Component - Front Wheel",
+    uom: "EACH"
   },
   // Wheel Component - Rear Wheel (3 items)
   {
@@ -229,7 +256,8 @@ const searchItems = [
     dmsId: "20023",
     partCost: 120.00,
     factoryCost: 96.00,
-    classification: "Wheel Component - Rear Wheel"
+    classification: "Wheel Component - Rear Wheel",
+    uom: "EACH"
   },
   {
     id: "search-18",
@@ -238,7 +266,8 @@ const searchItems = [
     dmsId: "20024",
     partCost: 200.00,
     factoryCost: 160.00,
-    classification: "Wheel Component - Rear Wheel"
+    classification: "Wheel Component - Rear Wheel",
+    uom: "EACH"
   },
   {
     id: "search-19",
@@ -247,7 +276,8 @@ const searchItems = [
     dmsId: "20025",
     partCost: 100.00,
     factoryCost: 80.00,
-    classification: "Wheel Component - Rear Wheel"
+    classification: "Wheel Component - Rear Wheel",
+    uom: "EACH"
   },
   // Wheel Component - Tire (2 items)
   {
@@ -257,7 +287,8 @@ const searchItems = [
     dmsId: "20050",
     partCost: 35.00,
     factoryCost: 28.00,
-    classification: "Wheel Component - Tire"
+    classification: "Wheel Component - Tire",
+    uom: "EACH"
   },
   {
     id: "search-21",
@@ -266,7 +297,8 @@ const searchItems = [
     dmsId: "20051",
     partCost: 38.00,
     factoryCost: 30.00,
-    classification: "Wheel Component - Tire"
+    classification: "Wheel Component - Tire",
+    uom: "EACH"
   },
   // Wheel Component - Inner Tube (2 items)
   {
@@ -276,7 +308,8 @@ const searchItems = [
     dmsId: "20025",
     partCost: 8.00,
     factoryCost: 6.00,
-    classification: "Wheel Component - Inner Tube"
+    classification: "Wheel Component - Inner Tube",
+    uom: "EACH"
   },
   {
     id: "search-23",
@@ -285,7 +318,8 @@ const searchItems = [
     dmsId: "20026",
     partCost: 12.00,
     factoryCost: 9.60,
-    classification: "Wheel Component - Inner Tube"
+    classification: "Wheel Component - Inner Tube",
+    uom: "EACH"
   },
   // Gear Train Component - Chain (3 items)
   {
@@ -295,7 +329,8 @@ const searchItems = [
     dmsId: "20030",
     partCost: 25.00,
     factoryCost: 20.00,
-    classification: "Gear Train Component - Chain"
+    classification: "Gear Train Component - Chain",
+    uom: "EACH"
   },
   {
     id: "search-25",
@@ -304,7 +339,8 @@ const searchItems = [
     dmsId: "20031",
     partCost: 30.00,
     factoryCost: 24.00,
-    classification: "Gear Train Component - Chain"
+    classification: "Gear Train Component - Chain",
+    uom: "EACH"
   },
   {
     id: "search-26",
@@ -313,7 +349,8 @@ const searchItems = [
     dmsId: "20032",
     partCost: 22.00,
     factoryCost: 17.60,
-    classification: "Gear Train Component - Chain"
+    classification: "Gear Train Component - Chain",
+    uom: "EACH"
   },
   // Gear Train Component - Crankset (3 items)
   {
@@ -323,7 +360,8 @@ const searchItems = [
     dmsId: "20033",
     partCost: 120.00,
     factoryCost: 96.00,
-    classification: "Gear Train Component - Crankset"
+    classification: "Gear Train Component - Crankset",
+    uom: "EACH"
   },
   {
     id: "search-28",
@@ -332,7 +370,8 @@ const searchItems = [
     dmsId: "20034",
     partCost: 140.00,
     factoryCost: 112.00,
-    classification: "Gear Train Component - Crankset"
+    classification: "Gear Train Component - Crankset",
+    uom: "EACH"
   },
   {
     id: "search-29",
@@ -341,7 +380,8 @@ const searchItems = [
     dmsId: "20035",
     partCost: 160.00,
     factoryCost: 128.00,
-    classification: "Gear Train Component - Crankset"
+    classification: "Gear Train Component - Crankset",
+    uom: "EACH"
   },
   // Gear Train Component - Cassette (2 items)
   {
@@ -351,7 +391,8 @@ const searchItems = [
     dmsId: "20034",
     partCost: 65.00,
     factoryCost: 52.00,
-    classification: "Gear Train Component - Cassette"
+    classification: "Gear Train Component - Cassette",
+    uom: "EACH"
   },
   {
     id: "search-31",
@@ -360,7 +401,8 @@ const searchItems = [
     dmsId: "20035",
     partCost: 75.00,
     factoryCost: 60.00,
-    classification: "Gear Train Component - Cassette"
+    classification: "Gear Train Component - Cassette",
+    uom: "EACH"
   },
   // Gear Train Component - Pedals (3 items)
   {
@@ -370,7 +412,8 @@ const searchItems = [
     dmsId: "20035",
     partCost: 40.00,
     factoryCost: 32.00,
-    classification: "Gear Train Component - Pedals"
+    classification: "Gear Train Component - Pedals",
+    uom: "EACH"
   },
   {
     id: "search-33",
@@ -379,7 +422,8 @@ const searchItems = [
     dmsId: "20036",
     partCost: 85.00,
     factoryCost: 68.00,
-    classification: "Gear Train Component - Pedals"
+    classification: "Gear Train Component - Pedals",
+    uom: "EACH"
   },
   {
     id: "search-34",
@@ -388,7 +432,8 @@ const searchItems = [
     dmsId: "20037",
     partCost: 25.00,
     factoryCost: 20.00,
-    classification: "Gear Train Component - Pedals"
+    classification: "Gear Train Component - Pedals",
+    uom: "EACH"
   },
   // Gear Train Component - Front Derailleur (2 items)
   {
@@ -398,7 +443,8 @@ const searchItems = [
     dmsId: "20031",
     partCost: 55.00,
     factoryCost: 44.00,
-    classification: "Gear Train Component - Front Derailleur"
+    classification: "Gear Train Component - Front Derailleur",
+    uom: "EACH"
   },
   {
     id: "search-36",
@@ -407,7 +453,8 @@ const searchItems = [
     dmsId: "20032",
     partCost: 75.00,
     factoryCost: 60.00,
-    classification: "Gear Train Component - Front Derailleur"
+    classification: "Gear Train Component - Front Derailleur",
+    uom: "EACH"
   },
   // Gear Train Component - Rear Derailleur (2 items)
   {
@@ -417,7 +464,8 @@ const searchItems = [
     dmsId: "20032",
     partCost: 75.00,
     factoryCost: 60.00,
-    classification: "Gear Train Component - Rear Derailleur"
+    classification: "Gear Train Component - Rear Derailleur",
+    uom: "EACH"
   },
   {
     id: "search-38",
@@ -426,7 +474,8 @@ const searchItems = [
     dmsId: "20033",
     partCost: 120.00,
     factoryCost: 96.00,
-    classification: "Gear Train Component - Rear Derailleur"
+    classification: "Gear Train Component - Rear Derailleur",
+    uom: "EACH"
   }
 ];
 
@@ -440,7 +489,8 @@ const templateBom = [
     urn: "urn:adsk.plm:tenant.workspace.item:TEMPLATE001",
     dmsId: "T001",
     partCost: 250.00,
-    factoryCost: 200.00
+    factoryCost: 200.00,
+    uom: "EACH"
   },
   {
     id: "template-2",
@@ -450,7 +500,8 @@ const templateBom = [
     urn: "urn:adsk.plm:tenant.workspace.item:TEMPLATE002",
     dmsId: "T002",
     partCost: 45.00,
-    factoryCost: 35.00
+    factoryCost: 35.00,
+    uom: "EACH"
   },
   {
     id: "template-3",
@@ -460,7 +511,8 @@ const templateBom = [
     urn: "urn:adsk.plm:tenant.workspace.item:TEMPLATE003",
     dmsId: "T003",
     partCost: 30.00,
-    factoryCost: 24.00
+    factoryCost: 24.00,
+    uom: "EACH"
   },
   {
     id: "template-4",
@@ -470,7 +522,8 @@ const templateBom = [
     urn: "urn:adsk.plm:tenant.workspace.item:TEMPLATE004",
     dmsId: "T004",
     partCost: 180.00,
-    factoryCost: 144.00
+    factoryCost: 144.00,
+    uom: "EACH"
   },
   {
     id: "template-5",
@@ -480,7 +533,8 @@ const templateBom = [
     urn: "urn:adsk.plm:tenant.workspace.item:TEMPLATE005",
     dmsId: "T005",
     partCost: 35.00,
-    factoryCost: 28.00
+    factoryCost: 28.00,
+    uom: "EACH"
   },
   {
     id: "template-6",
@@ -490,7 +544,8 @@ const templateBom = [
     urn: "urn:adsk.plm:tenant.workspace.item:TEMPLATE006",
     dmsId: "T006",
     partCost: 120.00,
-    factoryCost: 96.00
+    factoryCost: 96.00,
+    uom: "EACH"
   },
   {
     id: "template-7",
@@ -500,7 +555,8 @@ const templateBom = [
     urn: "urn:adsk.plm:tenant.workspace.item:TEMPLATE007",
     dmsId: "T007",
     partCost: 120.00,
-    factoryCost: 96.00
+    factoryCost: 96.00,
+    uom: "EACH"
   },
   {
     id: "template-8",
@@ -510,7 +566,8 @@ const templateBom = [
     urn: "urn:adsk.plm:tenant.workspace.item:TEMPLATE008",
     dmsId: "T008",
     partCost: 25.00,
-    factoryCost: 20.00
+    factoryCost: 20.00,
+    uom: "EACH"
   },
   {
     id: "template-9",
@@ -520,7 +577,8 @@ const templateBom = [
     urn: "urn:adsk.plm:tenant.workspace.item:TEMPLATE009",
     dmsId: "T009",
     partCost: 120.00,
-    factoryCost: 96.00
+    factoryCost: 96.00,
+    uom: "EACH"
   },
   {
     id: "template-10",
@@ -530,7 +588,8 @@ const templateBom = [
     urn: "urn:adsk.plm:tenant.workspace.item:TEMPLATE010",
     dmsId: "T010",
     partCost: 65.00,
-    factoryCost: 52.00
+    factoryCost: 52.00,
+    uom: "EACH"
   },
   {
     id: "template-11",
@@ -540,6 +599,7 @@ const templateBom = [
     urn: "urn:adsk.plm:tenant.workspace.item:TEMPLATE011",
     dmsId: "T011",
     partCost: 40.00,
-    factoryCost: 32.00
+    factoryCost: 32.00,
+    uom: "EACH"
   }
 ];

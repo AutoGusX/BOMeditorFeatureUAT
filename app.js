@@ -1,13 +1,56 @@
 // BOM Editor Application Logic
 
+// UOM Constants
+const INTEGER_UOMS = ["EACH", "PCS", "UNIT"];
+const UOM_VALUES = ["EACH", "FT", "IN", "M", "CM", "MM", "L", "GAL", "LB", "KG", "OZ"];
+
+// Helper function to check if UOM requires integer quantity
+function requiresIntegerQuantity(uom) {
+    if (!uom) return true; // Default to integer if UOM is missing
+    return INTEGER_UOMS.includes(uom.toUpperCase());
+}
+
+// Helper function to validate quantity based on UOM
+function validateQuantityByUOM(value, uom) {
+    const numValue = parseFloat(value);
+    if (isNaN(numValue) || numValue < 0) {
+        return { valid: false, value: null, error: "Quantity must be a positive number" };
+    }
+    
+    if (requiresIntegerQuantity(uom)) {
+        if (!Number.isInteger(numValue)) {
+            return { valid: false, value: Math.round(numValue), error: "Quantity must be a whole number for " + uom };
+        }
+        return { valid: true, value: numValue, error: null };
+    } else {
+        return { valid: true, value: numValue, error: null };
+    }
+}
+
+// Verify required data is loaded
+if (typeof searchItems === 'undefined' || typeof templateBom === 'undefined' || typeof initialBomItems === 'undefined') {
+    console.error('CRITICAL ERROR: data.js variables not loaded!', {
+        searchItems: typeof searchItems,
+        templateBom: typeof templateBom,
+        initialBomItems: typeof initialBomItems
+    });
+    // Provide fallback empty arrays to prevent complete failure
+    if (typeof searchItems === 'undefined') window.searchItems = [];
+    if (typeof templateBom === 'undefined') window.templateBom = [];
+    if (typeof initialBomItems === 'undefined') window.initialBomItems = [];
+}
+
+// Undo/Redo: max 10 steps
+const UNDO_MAX = 10;
+
 // Application State
 const appState = {
     bomItems: [],
     originalBomItems: [],
-    searchItems: searchItems,
-    filteredSearchItems: searchItems,
+    searchItems: typeof searchItems !== 'undefined' ? searchItems : [],
+    filteredSearchItems: typeof searchItems !== 'undefined' ? searchItems : [],
     templateMode: false,
-    templateBom: templateBom,
+    templateBom: typeof templateBom !== 'undefined' ? templateBom : [],
     swapMode: false,
     swapItemId: null,
     changes: {
@@ -17,6 +60,8 @@ const appState = {
         hierarchyChanged: []
     },
     nextId: 1000,
+    undoStack: [],
+    redoStack: [],
     // Global drag state (Strategy 1 & 2)
     dragState: {
         isDragging: false,
@@ -26,29 +71,95 @@ const appState = {
     }
 };
 
+// ----- Undo/Redo helpers -----
+function snapshotState() {
+    return {
+        bomItems: JSON.parse(JSON.stringify(appState.bomItems)),
+        changes: JSON.parse(JSON.stringify(appState.changes))
+    };
+}
+
+function pushUndo() {
+    appState.redoStack = [];
+    const s = snapshotState();
+    appState.undoStack.push(s);
+    if (appState.undoStack.length > UNDO_MAX) appState.undoStack.shift();
+    updateUndoRedoButtons();
+}
+
+function restoreState(snapshot) {
+    appState.bomItems = JSON.parse(JSON.stringify(snapshot.bomItems));
+    appState.changes = JSON.parse(JSON.stringify(snapshot.changes));
+    appState.swapMode = false;
+    appState.swapItemId = null;
+    updateCosts();
+    renderBomTable();
+    renderSearchResults();
+    updateUndoRedoButtons();
+}
+
+function performUndo() {
+    if (appState.undoStack.length === 0) return;
+    appState.redoStack.push(snapshotState());
+    const prev = appState.undoStack.pop();
+    restoreState(prev);
+}
+
+function performRedo() {
+    if (appState.redoStack.length === 0) return;
+    appState.undoStack.push(snapshotState());
+    const next = appState.redoStack.pop();
+    restoreState(next);
+}
+
+function updateUndoRedoButtons() {
+    const undoBtn = document.getElementById('undoBtn');
+    const redoBtn = document.getElementById('redoBtn');
+    if (undoBtn) {
+        undoBtn.disabled = appState.undoStack.length === 0;
+        undoBtn.title = appState.undoStack.length === 0 ? 'Undo (no actions)' : `Undo (${appState.undoStack.length} of ${UNDO_MAX})`;
+    }
+    if (redoBtn) {
+        redoBtn.disabled = appState.redoStack.length === 0;
+        redoBtn.title = appState.redoStack.length === 0 ? 'Redo (no actions)' : `Redo (${appState.redoStack.length} available)`;
+    }
+}
+
 // Initialize Application
 function init() {
-    // Deep copy initial BOM items and ensure hasChanged is false
-    appState.bomItems = JSON.parse(JSON.stringify(initialBomItems));
-    appState.bomItems.forEach((item, index) => {
-        item.hasChanged = false;
-        // Strategy 1: Initialize order field (use index as default order)
-        if (item.order === undefined) {
-            item.order = index;
-        }
-    });
-    appState.originalBomItems = JSON.parse(JSON.stringify(initialBomItems));
-    appState.originalBomItems.forEach((item, index) => {
-        item.hasChanged = false;
-        if (item.order === undefined) {
-            item.order = index;
-        }
-    });
+    // Use demo data from data.js when available (ensures we always use it even if script order differed at appState creation)
+    if (typeof initialBomItems !== 'undefined' && Array.isArray(initialBomItems)) {
+        appState.bomItems = JSON.parse(JSON.stringify(initialBomItems));
+        appState.bomItems.forEach((item, index) => {
+            item.hasChanged = false;
+            if (item.order === undefined) {
+                item.order = index;
+            }
+        });
+        appState.originalBomItems = JSON.parse(JSON.stringify(initialBomItems));
+        appState.originalBomItems.forEach((item, index) => {
+            item.hasChanged = false;
+            if (item.order === undefined) {
+                item.order = index;
+            }
+        });
+    } else {
+        console.error('CRITICAL: initialBomItems not loaded from data.js');
+        return;
+    }
+    if (typeof searchItems !== 'undefined' && Array.isArray(searchItems)) {
+        appState.searchItems = searchItems;
+        appState.filteredSearchItems = searchItems;
+    }
+    if (typeof templateBom !== 'undefined' && Array.isArray(templateBom)) {
+        appState.templateBom = templateBom;
+    }
     
     renderBomTable();
     renderSearchResults();
     updateCosts();
     setupEventListeners();
+    updateUndoRedoButtons();
 }
 
 // Setup Event Listeners
@@ -78,6 +189,24 @@ function setupEventListeners() {
         });
     }
     
+    // Undo button
+    const undoBtn = document.getElementById('undoBtn');
+    if (undoBtn) {
+        undoBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            performUndo();
+        });
+    }
+    // Redo button
+    const redoBtn = document.getElementById('redoBtn');
+    if (redoBtn) {
+        redoBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            performRedo();
+        });
+    }
     // Save/Commit button
     const saveBtn = document.getElementById('saveBtn');
     if (saveBtn) {
@@ -120,6 +249,23 @@ function setupEventListeners() {
     
     // Commit button
     document.getElementById('commitBtn').addEventListener('click', handleCommit);
+    
+    // Undo/Redo keyboard shortcuts
+    document.addEventListener('keydown', (e) => {
+        if (!e.ctrlKey && !e.metaKey) return;
+        if (e.key === 'z') {
+            e.preventDefault();
+            if (e.shiftKey) {
+                performRedo();
+            } else {
+                performUndo();
+            }
+        }
+        if (e.key === 'y') {
+            e.preventDefault();
+            performRedo();
+        }
+    });
 }
 
 // Render BOM Table
@@ -218,11 +364,23 @@ function setupQuantityEventDelegation(tbody) {
             }
             
             const inputValue = e.target.value.trim();
-            const newQty = inputValue === '' ? 0 : parseFloat(inputValue);
+            const itemUom = currentItem.uom || 'EACH';
             
-            if (isNaN(newQty)) {
+            // Validate quantity based on UOM
+            const validation = validateQuantityByUOM(inputValue, itemUom);
+            
+            if (!validation.valid) {
+                // Show error state
+                e.target.classList.add('quantity-invalid');
+                e.target.title = validation.error;
                 return;
             }
+            
+            // Remove error state if valid
+            e.target.classList.remove('quantity-invalid');
+            e.target.title = '';
+            
+            const newQty = validation.value;
             
             // Get baseline quantity
             const trackedChange = appState.changes.quantityChanged.find(c => c.id === itemId);
@@ -232,6 +390,7 @@ function setupQuantityEventDelegation(tbody) {
                 return;
             }
             
+            pushUndo();
             // Update the item quantity
             currentItem.quantity = newQty;
             console.log('Updated BOM item quantity from', oldQty, 'to', newQty);
@@ -266,21 +425,36 @@ function setupQuantityEventDelegation(tbody) {
             if (!currentItem) return;
             
             const inputValue = e.target.value.trim();
-            const newQty = inputValue === '' ? 0 : parseFloat(inputValue);
+            const itemUom = currentItem.uom || 'EACH';
             
-            if (isNaN(newQty)) {
+            // Validate quantity based on UOM
+            const validation = validateQuantityByUOM(inputValue, itemUom);
+            
+            if (!validation.valid) {
+                // Reset to last valid value
                 const trackedChange = appState.changes.quantityChanged.find(c => c.id === itemId);
                 const resetQty = trackedChange ? trackedChange.oldQuantity : currentItem.quantity;
                 e.target.value = resetQty;
                 currentItem.quantity = resetQty;
+                e.target.classList.remove('quantity-invalid');
+                e.target.title = '';
                 updateCosts();
                 return;
             }
+            
+            // Remove error state if valid
+            e.target.classList.remove('quantity-invalid');
+            e.target.title = '';
+            
+            const newQty = validation.value;
             
             // Get baseline quantity
             const trackedChange = appState.changes.quantityChanged.find(c => c.id === itemId);
             const oldQty = trackedChange ? trackedChange.oldQuantity : currentItem.quantity;
             
+            if (Math.abs(oldQty - newQty) >= 0.001) {
+                pushUndo();
+            }
             // Update the item quantity
             currentItem.quantity = newQty;
             
@@ -634,7 +808,7 @@ function setupTableDropHandlers(tbody) {
             console.error('[DELEGATED DROP] No draggedId found for tbody drop');
             return;
         }
-        
+        pushUndo();
         // Check if from search
         const searchItem = appState.searchItems.find(i => i.id === draggedId);
         if (searchItem) {
@@ -655,6 +829,7 @@ function setupTableDropHandlers(tbody) {
                 urn: searchItem.urn,
                 dmsId: searchItem.dmsId,
                 quantity: 1,
+                uom: searchItem.uom || 'EACH',
                 partCost: searchItem.partCost,
                 factoryCost: searchItem.factoryCost,
                 classification: searchItem.classification,
@@ -879,6 +1054,12 @@ function createBomRow(item) {
     dmsCell.textContent = item.dmsId;
     row.appendChild(dmsCell);
     
+    // UOM
+    const uomCell = document.createElement('td');
+    uomCell.className = 'col-uom';
+    uomCell.textContent = item.uom || 'EACH';
+    row.appendChild(uomCell);
+    
     // Quantity
     const qtyCell = document.createElement('td');
     qtyCell.className = 'col-quantity';
@@ -887,7 +1068,15 @@ function createBomRow(item) {
     qtyInput.className = 'quantity-input';
     qtyInput.value = item.quantity;
     qtyInput.min = '0';
-    qtyInput.step = '0.01';
+    
+    // Set step based on UOM
+    const itemUom = item.uom || 'EACH';
+    if (requiresIntegerQuantity(itemUom)) {
+        qtyInput.step = '1';
+    } else {
+        qtyInput.step = '0.01';
+    }
+    qtyInput.setAttribute('data-uom', itemUom);
     qtyInput.draggable = false; // Prevent input from blocking row drag
     
     // Get the original quantity - check if there's a tracked change, otherwise use current
@@ -1138,6 +1327,7 @@ function checkIfDeviatedFromTemplate(searchItem) {
 // Handle Drop (Drag and Drop)
 function handleDrop(draggedId, targetId, targetRow, dropZone = 'add-child') {
     console.log('[HANDLE DROP] called:', { draggedId, targetId, dropZone });
+    pushUndo();
     
     // Check if dragging from search results first
     const searchItem = appState.searchItems.find(i => i.id === draggedId);
@@ -1166,6 +1356,7 @@ function handleDrop(draggedId, targetId, targetRow, dropZone = 'add-child') {
                 urn: searchItem.urn,
                 dmsId: searchItem.dmsId,
                 quantity: 1,
+                uom: searchItem.uom || 'EACH',
                 partCost: searchItem.partCost,
                 factoryCost: searchItem.factoryCost,
                 classification: searchItem.classification,
@@ -1205,6 +1396,7 @@ function handleDrop(draggedId, targetId, targetRow, dropZone = 'add-child') {
                 urn: searchItem.urn,
                 dmsId: searchItem.dmsId,
                 quantity: 1,
+                uom: searchItem.uom || 'EACH',
                 partCost: searchItem.partCost,
                 factoryCost: searchItem.factoryCost,
                 classification: searchItem.classification,
@@ -1447,6 +1639,10 @@ function createSearchResultItem(item) {
             <div class="search-result-prop">
                 <span class="search-result-prop-label">Classification:</span>
                 <span class="search-result-prop-value">${item.classification}</span>
+            </div>
+            <div class="search-result-prop">
+                <span class="search-result-prop-label">UOM:</span>
+                <span class="search-result-prop-value">${item.uom || 'EACH'}</span>
             </div>
         </div>
     `;
@@ -1821,8 +2017,9 @@ function searchByClassification(classification) {
     sidebar.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 
-// Promote Template Item
-function promoteTemplateItem(templateItem) {
+// Promote Template Item (skipUndo: true when called from promoteAllUnfilled so batch is one undo)
+function promoteTemplateItem(templateItem, skipUndo) {
+    if (!skipUndo) pushUndo();
     // Strategy 1: Get max order of root items, add 1
     const rootItems = appState.bomItems.filter(i => !i.parentId);
     const maxRootOrder = rootItems.length > 0 
@@ -1835,6 +2032,7 @@ function promoteTemplateItem(templateItem) {
         urn: templateItem.urn || `urn:adsk.plm:tenant.workspace.item:TEMPLATE${appState.nextId}`,
         dmsId: templateItem.dmsId || `T${appState.nextId}`,
         quantity: 1,
+        uom: templateItem.uom || 'EACH',
         partCost: templateItem.partCost,
         factoryCost: templateItem.factoryCost,
         classification: templateItem.classification,
@@ -1853,17 +2051,17 @@ function promoteTemplateItem(templateItem) {
 
 // Promote All Unfilled
 function promoteAllUnfilled() {
-    // Find all unfilled template buckets
     const unfilledTemplates = appState.templateBom.filter(templateItem => {
         const matchingItem = appState.bomItems.find(bomItem => 
             bomItem.classification === templateItem.classification
         );
         return !matchingItem;
     });
-    
-    // Promote each unfilled template bucket
+    if (unfilledTemplates.length > 0) {
+        pushUndo();
+    }
     unfilledTemplates.forEach(templateItem => {
-        promoteTemplateItem(templateItem);
+        promoteTemplateItem(templateItem, true);
     });
 }
 
@@ -1895,12 +2093,15 @@ function handleCreateItem(e) {
         ? Math.max(...rootItems.map(r => r.order !== undefined ? r.order : 0))
         : -1;
     
+    const uom = document.getElementById('newItemUom').value || 'EACH';
+    
     const newItem = {
         id: `bom-${appState.nextId++}`,
         descriptor: descriptor,
         urn: urn,
         dmsId: dmsId,
         quantity: 1,
+        uom: uom,
         partCost: partCost,
         factoryCost: factoryCost,
         classification: classification,
@@ -1910,6 +2111,7 @@ function handleCreateItem(e) {
         hasChanged: true
     };
     
+    pushUndo();
     appState.bomItems.push(newItem);
     trackItemAdded(newItem);
     markItemChanged(newItem.id);
@@ -1944,7 +2146,7 @@ function swapItem(itemId, replacementItem) {
         console.error('Item not found for swap:', itemId);
         return;
     }
-    
+    pushUndo();
     const oldDescriptor = item.descriptor;
     
     item.descriptor = replacementItem.descriptor;
@@ -1953,6 +2155,7 @@ function swapItem(itemId, replacementItem) {
     item.partCost = replacementItem.partCost;
     item.factoryCost = replacementItem.factoryCost;
     item.classification = replacementItem.classification;
+    item.uom = replacementItem.uom || 'EACH';
     
     trackItemSwapped(itemId, oldDescriptor, replacementItem.descriptor);
     markItemChanged(item.id);
@@ -1979,6 +2182,7 @@ function deleteItem(itemId) {
         console.error('Item not found:', itemId);
         return;
     }
+    pushUndo();
     console.log('Deleting item:', item.descriptor);
     
     // Find all children recursively

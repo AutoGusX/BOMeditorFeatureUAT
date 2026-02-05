@@ -27,6 +27,8 @@
             </div>
         </div>
         <div class="header-right">
+            <button type="button" class="undo-btn" id="undoBtn" title="Undo (Ctrl+Z)" disabled>↶ Undo</button>
+            <button type="button" class="redo-btn" id="redoBtn" title="Redo (Ctrl+Shift+Z)" disabled>↷ Redo</button>
             <button class="template-toggle" id="templateToggle">
                 <span>Template Mode</span>
             </button>
@@ -74,6 +76,7 @@
                             <th class="col-descriptor">Descriptor</th>
                             <th class="col-urn">URN</th>
                             <th class="col-dmsid">DMS ID</th>
+                            <th class="col-uom">UOM</th>
                             <th class="col-quantity">Quantity</th>
                             <th class="col-partcost">Part Cost</th>
                             <th class="col-factorycost">Factory Cost</th>
@@ -139,6 +142,22 @@
                         <label>DMS ID:</label>
                         <input type="text" id="newItemDmsId" placeholder="Auto-generated">
                     </div>
+                    <div class="form-group">
+                        <label>UOM:</label>
+                        <select id="newItemUom" required>
+                            <option value="EACH" selected>EACH</option>
+                            <option value="FT">FT</option>
+                            <option value="IN">IN</option>
+                            <option value="M">M</option>
+                            <option value="CM">CM</option>
+                            <option value="MM">MM</option>
+                            <option value="L">L</option>
+                            <option value="GAL">GAL</option>
+                            <option value="LB">LB</option>
+                            <option value="KG">KG</option>
+                            <option value="OZ">OZ</option>
+                        </select>
+                    </div>
                     <div class="form-actions">
                         <button type="button" class="btn-cancel" id="cancelCreate">Cancel</button>
                         <button type="submit" class="btn-submit">Create</button>
@@ -173,6 +192,17 @@
     </div>
 
     <script src="data.js"></script>
+    <script>
+        // Verify data.js loaded before app.js
+        if (typeof searchItems === 'undefined' || typeof templateBom === 'undefined' || typeof initialBomItems === 'undefined') {
+            console.error('ERROR: data.js did not load correctly. Variables missing:', {
+                searchItems: typeof searchItems,
+                templateBom: typeof templateBom,
+                initialBomItems: typeof initialBomItems
+            });
+            document.body.innerHTML = '<div style="padding: 20px; color: red; font-family: Arial;">Error: Required data files did not load. Please refresh the page (Ctrl+Shift+R for hard refresh).</div>';
+        }
+    </script>
     <script src="app.js"></script>
 </body>
 </html>
