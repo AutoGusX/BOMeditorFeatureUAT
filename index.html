@@ -191,17 +191,28 @@
         </div>
     </div>
 
+    <!-- Strategy 1: data.js must load first (no async/defer) so globals exist before app.js -->
     <script src="data.js"></script>
     <script>
         // Verify data.js loaded before app.js
-        if (typeof searchItems === 'undefined' || typeof templateBom === 'undefined' || typeof initialBomItems === 'undefined') {
-            console.error('ERROR: data.js did not load correctly. Variables missing:', {
-                searchItems: typeof searchItems,
-                templateBom: typeof templateBom,
-                initialBomItems: typeof initialBomItems
-            });
-            document.body.innerHTML = '<div style="padding: 20px; color: red; font-family: Arial;">Error: Required data files did not load. Please refresh the page (Ctrl+Shift+R for hard refresh).</div>';
-        }
+        (function() {
+            var ok = typeof searchItems !== 'undefined' && typeof templateBom !== 'undefined' && typeof initialBomItems !== 'undefined';
+            var ran = typeof window.__dataJsLoaded !== 'undefined' && window.__dataJsLoaded === true;
+            if (ok && ran) {
+                console.log('[BOM Editor] data.js loaded OK before app.js. initialBomItems:', initialBomItems.length, 'searchItems:', searchItems.length, 'templateBom:', templateBom.length);
+            } else {
+                console.error('[BOM Editor] data.js load check failed.', {
+                    dataJsRanToEnd: ran,
+                    initialBomItems: typeof initialBomItems,
+                    searchItems: typeof searchItems,
+                    templateBom: typeof templateBom
+                });
+                console.error('[BOM Editor] If any variable is "undefined", check Network tab: ensure data.js returns 200 and loads before app.js. Check for script errors above.');
+            }
+            if (!ok) {
+                document.body.innerHTML = '<div style="padding: 20px; color: red; font-family: Arial;">Error: Required data (data.js) did not load. Open DevTools (F12) → Network: confirm data.js returns 200. Console will show which variable is missing.</div>';
+            }
+        })();
     </script>
     <script src="app.js"></script>
 </body>

@@ -603,3 +603,7 @@ const templateBom = [
     uom: "EACH"
   }
 ];
+
+// Strategy 1: Mark that data.js ran to completion (for load-order diagnostics)
+window.__dataJsLoaded = true;
+window.__dataJsLoadTime = typeof Date !== 'undefined' ? Date.now() : 0;

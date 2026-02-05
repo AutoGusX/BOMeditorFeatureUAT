@@ -1,5 +1,12 @@
 // BOM Editor Application Logic
 
+// Strategy 1: Log load order (data.js should have run first)
+if (typeof window.__dataJsLoaded !== 'undefined' && window.__dataJsLoaded) {
+    console.log('[BOM Editor] app.js running after data.js. Load order OK.');
+} else {
+    console.warn('[BOM Editor] app.js running but data.js may not have finished (window.__dataJsLoaded missing). Check that data.js loads before app.js and has no errors.');
+}
+
 // UOM Constants
 const INTEGER_UOMS = ["EACH", "PCS", "UNIT"];
 const UOM_VALUES = ["EACH", "FT", "IN", "M", "CM", "MM", "L", "GAL", "LB", "KG", "OZ"];
