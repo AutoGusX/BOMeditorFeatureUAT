@@ -7,14 +7,15 @@ if (typeof window.__dataJsLoaded !== 'undefined' && window.__dataJsLoaded) {
     console.warn('[BOM Editor] app.js running but data.js may not have finished (window.__dataJsLoaded missing). Check that data.js loads before app.js and has no errors.');
 }
 
-// UOM Constants
-const INTEGER_UOMS = ["EACH", "PCS", "UNIT"];
-const UOM_VALUES = ["EACH", "FT", "IN", "M", "CM", "MM", "L", "GAL", "LB", "KG", "OZ"];
+// UOM constants come from data.js; only set fallbacks if data.js did not load (avoid redeclaration)
+if (typeof INTEGER_UOMS === 'undefined') window.INTEGER_UOMS = ["EACH", "PCS", "UNIT"];
+if (typeof UOM_VALUES === 'undefined') window.UOM_VALUES = ["EACH", "FT", "IN", "M", "CM", "MM", "L", "GAL", "LB", "KG", "OZ"];
 
 // Helper function to check if UOM requires integer quantity
 function requiresIntegerQuantity(uom) {
     if (!uom) return true; // Default to integer if UOM is missing
-    return INTEGER_UOMS.includes(uom.toUpperCase());
+    var list = typeof INTEGER_UOMS !== 'undefined' ? INTEGER_UOMS : window.INTEGER_UOMS;
+    return list ? list.includes(uom.toUpperCase()) : true;
 }
 
 // Helper function to validate quantity based on UOM
@@ -69,6 +70,22 @@ const appState = {
     nextId: 1000,
     undoStack: [],
     redoStack: [],
+    itemDetailsVisible: false,
+    selectedItemForDetails: null,
+    selectedUnfilledClassification: null,
+    swapClassificationFilter: null,
+    bomFilterVisible: false,
+    bomColumnFilters: {
+        hierarchyNum: '',
+        descriptor: '',
+        urn: '',
+        dmsId: '',
+        uom: '',
+        quantity: '',
+        partCost: '',
+        factoryCost: '',
+        classification: ''
+    },
     // Global drag state (Strategy 1 & 2)
     dragState: {
         isDragging: false,
@@ -132,6 +149,54 @@ function updateUndoRedoButtons() {
     }
 }
 
+// Item Details pane: render content from selected item (BOM or search)
+function renderItemDetailsPane() {
+    const emptyEl = document.getElementById('itemDetailsEmpty');
+    const fieldsEl = document.getElementById('itemDetailsFields');
+    if (!emptyEl || !fieldsEl) return;
+    const item = appState.selectedItemForDetails;
+    if (!item || !appState.itemDetailsVisible) {
+        emptyEl.style.display = 'block';
+        fieldsEl.style.display = 'none';
+        return;
+    }
+    emptyEl.style.display = 'none';
+    fieldsEl.style.display = 'flex';
+    const isBom = !!appState.bomItems.find(i => i.id === item.id);
+    const rows = [];
+    rows.push({ label: 'Source', value: isBom ? 'In BOM' : 'From search', isBadge: true, badgeClass: isBom ? 'bom' : 'search' });
+    rows.push({ label: 'Descriptor', value: item.descriptor || '—' });
+    rows.push({ label: 'URN', value: item.urn || '—' });
+    rows.push({ label: 'DMS ID', value: item.dmsId != null ? String(item.dmsId) : '—' });
+    rows.push({ label: 'Classification', value: item.classification || '—' });
+    if (item.quantity != null) rows.push({ label: 'Quantity', value: String(item.quantity) });
+    rows.push({ label: 'UOM', value: item.uom || '—' });
+    rows.push({ label: 'Part Cost', value: item.partCost != null ? '$' + Number(item.partCost).toFixed(2) : '—' });
+    rows.push({ label: 'Factory Cost', value: item.factoryCost != null ? '$' + Number(item.factoryCost).toFixed(2) : '—' });
+    if (item.level != null) rows.push({ label: 'Level', value: String(item.level) });
+    if (item.parentId != null) rows.push({ label: 'Parent ID', value: item.parentId });
+    if (item.deviatedFromTemplate) rows.push({ label: 'Note', value: 'Deviated from template' });
+    fieldsEl.innerHTML = rows.map(function (r) {
+        if (r.isBadge) {
+            return '<div class="item-details-badge ' + (r.badgeClass || '') + '">' + (r.value || '') + '</div>';
+        }
+        return '<div class="item-details-field"><span class="item-details-field-label">' + (r.label || '') + '</span><span class="item-details-field-value">' + (r.value || '') + '</span></div>';
+    }).join('');
+}
+
+// Update selected state on BOM rows and search results
+function updateDetailsSelectionUI() {
+    document.querySelectorAll('.bom-item-row.selected-details, .search-result-item.selected-details').forEach(function (el) {
+        el.classList.remove('selected-details');
+    });
+    const item = appState.selectedItemForDetails;
+    if (!item || !appState.itemDetailsVisible) return;
+    const bomRow = document.querySelector('.bom-item-row[data-item-id="' + item.id + '"]');
+    if (bomRow) bomRow.classList.add('selected-details');
+    const searchEl = document.querySelector('.search-result-item[data-item-id="' + item.id + '"]');
+    if (searchEl) searchEl.classList.add('selected-details');
+}
+
 // Initialize Application
 function init() {
     // Use demo data from data.js when available (ensures we always use it even if script order differed at appState creation)
@@ -163,10 +228,12 @@ function init() {
     }
     
     renderBomTable();
+    applySearchFilters();
     renderSearchResults();
     updateCosts();
     setupEventListeners();
     updateUndoRedoButtons();
+    updateCancelSwapButton();
 }
 
 // Setup Event Listeners
@@ -214,6 +281,19 @@ function setupEventListeners() {
             performRedo();
         });
     }
+    // BOM Filters toggle
+    const bomFiltersBtn = document.getElementById('bomFiltersBtn');
+    if (bomFiltersBtn) {
+        bomFiltersBtn.addEventListener('click', function () {
+            setBomFilterVisible(!appState.bomFilterVisible);
+        });
+    }
+    const bomClearFiltersBtn = document.getElementById('bomClearFiltersBtn');
+    if (bomClearFiltersBtn) {
+        bomClearFiltersBtn.addEventListener('click', function () {
+            clearBomFilters();
+        });
+    }
     // Save/Commit button
     const saveBtn = document.getElementById('saveBtn');
     if (saveBtn) {
@@ -234,6 +314,22 @@ function setupEventListeners() {
         if (e.key === 'Enter') performSearch();
     });
     
+    // Item Details toggle
+    const itemDetailsToggle = document.getElementById('itemDetailsToggle');
+    const itemDetailsPane = document.getElementById('itemDetailsPane');
+    if (itemDetailsToggle && itemDetailsPane) {
+        itemDetailsToggle.addEventListener('change', (e) => {
+            appState.itemDetailsVisible = e.target.checked;
+            if (!appState.itemDetailsVisible) {
+                appState.selectedItemForDetails = null;
+            }
+            itemDetailsPane.classList.toggle('visible', appState.itemDetailsVisible);
+            itemDetailsPane.setAttribute('aria-hidden', !appState.itemDetailsVisible);
+            renderItemDetailsPane();
+            updateDetailsSelectionUI();
+        });
+    }
+
     // BOM depth slider
     document.getElementById('bomDepth').addEventListener('input', (e) => {
         document.getElementById('depthValue').textContent = e.target.value;
@@ -275,22 +371,47 @@ function setupEventListeners() {
     });
 }
 
+// Apply BOM column filters (returns true if item passes all non-empty filters)
+function bomItemMatchesFilters(item) {
+    const f = appState.bomColumnFilters;
+    if (!f) return true;
+    function match(key, value) {
+        const filterVal = (f[key] || '').trim().toLowerCase();
+        if (!filterVal) return true;
+        if (value == null) return false;
+        const str = String(value).toLowerCase();
+        return str.indexOf(filterVal) !== -1;
+    }
+    return match('hierarchyNum', item.hierarchyNum) &&
+        match('descriptor', item.descriptor) &&
+        match('urn', item.urn) &&
+        match('dmsId', item.dmsId) &&
+        match('uom', item.uom) &&
+        match('quantity', item.quantity) &&
+        match('partCost', item.partCost != null ? item.partCost.toFixed(2) : '') &&
+        match('factoryCost', item.factoryCost != null ? item.factoryCost.toFixed(2) : '') &&
+        match('classification', item.classification);
+}
+
 // Render BOM Table
 function renderBomTable() {
-    // Update table header based on template mode
     updateTableHeader();
     
     const tbody = document.getElementById('bomTableBody');
-    const table = document.getElementById('bomTable');
     tbody.innerHTML = '';
     
     const depth = parseInt(document.getElementById('bomDepth').value);
     const sortedItems = getHierarchicalItems(appState.bomItems, depth);
+    const filteredItems = appState.bomFilterVisible
+        ? sortedItems.filter(function (item) { return bomItemMatchesFilters(item); })
+        : sortedItems;
     
-    sortedItems.forEach(item => {
+    filteredItems.forEach(function (item) {
         const row = createBomRow(item);
         tbody.appendChild(row);
     });
+    
+    updateBomViewingStatus(filteredItems.length, sortedItems.length);
     
     // Set up event delegation for quantity inputs (Strategy 1) - MUST be before drop handlers
     const tbodyWithDelegation = setupQuantityEventDelegation(tbody);
@@ -321,7 +442,8 @@ function removeTemplateOverlay() {
 function updateTableHeader() {
     const thead = document.querySelector('#bomTable thead tr');
     const existingTemplateCol = thead.querySelector('.col-template-classification');
-    
+    let headerChanged = false;
+
     if (appState.templateMode) {
         // Add template classification column if it doesn't exist
         if (!existingTemplateCol) {
@@ -330,13 +452,102 @@ function updateTableHeader() {
             templateCol.textContent = 'Template Classification';
             // Insert after hierarchy column
             thead.insertBefore(templateCol, thead.children[1]);
+            headerChanged = true;
         }
     } else {
         // Remove template classification column if it exists
         if (existingTemplateCol) {
             existingTemplateCol.remove();
+            headerChanged = true;
         }
     }
+    // Only rebuild the filter row when the header structure changed (e.g. template mode),
+    // so typing in a filter input does not destroy and recreate it (which would lose focus).
+    if (appState.bomFilterVisible && headerChanged) syncBomFilterRow();
+}
+
+// Map header cell class to bomColumnFilters key (empty = no filter input)
+var BOM_FILTER_COLUMN_KEYS = {
+    'col-hierarchy-num': 'hierarchyNum',
+    'col-template-classification': 'classification',
+    'col-descriptor': 'descriptor',
+    'col-urn': 'urn',
+    'col-dmsid': 'dmsId',
+    'col-uom': 'uom',
+    'col-quantity': 'quantity',
+    'col-partcost': 'partCost',
+    'col-factorycost': 'factoryCost',
+    'col-classification': 'classification'
+};
+
+function syncBomFilterRow() {
+    const table = document.getElementById('bomTable');
+    const headerRow = table.querySelector('thead tr');
+    const filterRow = document.getElementById('bomFilterRow');
+    if (!headerRow || !filterRow) return;
+
+    filterRow.innerHTML = '';
+    const filters = appState.bomColumnFilters || {};
+
+    for (let i = 0; i < headerRow.children.length; i++) {
+        const th = headerRow.children[i];
+        let filterKey = '';
+        for (const cls of th.classList) {
+            if (BOM_FILTER_COLUMN_KEYS[cls]) {
+                filterKey = BOM_FILTER_COLUMN_KEYS[cls];
+                break;
+            }
+        }
+        const td = document.createElement('td');
+        td.className = 'bom-filter-cell';
+        if (filterKey) {
+            const input = document.createElement('input');
+            input.type = 'text';
+            input.className = 'bom-column-filter-input';
+            input.placeholder = 'Filter...';
+            input.setAttribute('data-column', filterKey);
+            input.value = filters[filterKey] || '';
+            input.addEventListener('input', function () {
+                appState.bomColumnFilters[filterKey] = input.value;
+                renderBomTable();
+            });
+            td.appendChild(input);
+        }
+        filterRow.appendChild(td);
+    }
+
+    if (appState.bomFilterVisible) {
+        filterRow.style.display = '';
+        filterRow.setAttribute('aria-hidden', 'false');
+    } else {
+        filterRow.style.display = 'none';
+        filterRow.setAttribute('aria-hidden', 'true');
+    }
+}
+
+function updateBomViewingStatus(shown, total) {
+    const el = document.getElementById('bomViewingStatus');
+    if (!el) return;
+    if (!appState.bomFilterVisible) {
+        el.textContent = '';
+        return;
+    }
+    el.textContent = 'Viewing ' + shown + ' of ' + total + ' items on the BOM';
+}
+
+function setBomFilterVisible(visible) {
+    appState.bomFilterVisible = !!visible;
+    const clearBtn = document.getElementById('bomClearFiltersBtn');
+    if (clearBtn) clearBtn.style.display = appState.bomFilterVisible ? '' : 'none';
+    syncBomFilterRow();
+    renderBomTable();
+}
+
+function clearBomFilters() {
+    const keys = Object.keys(appState.bomColumnFilters || {});
+    keys.forEach(function (k) { appState.bomColumnFilters[k] = ''; });
+    syncBomFilterRow();
+    renderBomTable();
 }
 
 // Setup event delegation for quantity inputs (Strategy 1: Event Delegation)
@@ -479,8 +690,15 @@ function setupQuantityEventDelegation(tbody) {
         }
     });
     
-    // Add event delegation for action buttons (delete and swap)
+    // Add event delegation for action buttons (delete, swap, cancel swap)
     newTbody.addEventListener('click', (e) => {
+        // Check if clicking on Cancel Swap (must be before swap so we don't initiate swap)
+        if (e.target.classList.contains('cancel-swap-btn-row') || e.target.closest('.cancel-swap-btn-row')) {
+            e.preventDefault();
+            e.stopPropagation();
+            cancelSwap();
+            return;
+        }
         // Check if clicking on a delete button
         if (e.target.classList.contains('delete-btn') || e.target.closest('.delete-btn')) {
             e.preventDefault();
@@ -529,6 +747,23 @@ function setupQuantityEventDelegation(tbody) {
             
             console.log('Initiating swap for item:', itemId);
             initiateSwap(itemId);
+        }
+        
+        // Item Details: click on row (not button/input) selects item for details pane
+        if (appState.itemDetailsVisible) {
+            const isButton = e.target.closest('button') || e.target.closest('.action-btn');
+            const isInput = e.target.tagName === 'INPUT' || e.target.closest('input');
+            if (!isButton && !isInput) {
+                const row = e.target.closest('tr.bom-item-row');
+                if (row && row.dataset.itemId) {
+                    const item = appState.bomItems.find(i => i.id === row.dataset.itemId);
+                    if (item) {
+                        appState.selectedItemForDetails = item;
+                        renderItemDetailsPane();
+                        updateDetailsSelectionUI();
+                    }
+                }
+            }
         }
     });
     
@@ -978,11 +1213,54 @@ function createBomRow(item) {
     } else {
         console.log('[CREATE ROW] Item is NOT deviated (or flag not set)');
     }
+    if (appState.itemDetailsVisible && appState.selectedItemForDetails && appState.selectedItemForDetails.id === item.id) {
+        row.classList.add('selected-details');
+    }
     
-    // Hierarchy number (1, 1.1, 1.2, etc.)
+    // Hierarchy number (1, 1.1, 1.2, etc.) with overlay actions (Swap/Cancel Swap/Delete)
     const hierarchyNumCell = document.createElement('td');
     hierarchyNumCell.className = 'col-hierarchy-num';
-    hierarchyNumCell.textContent = item.hierarchyNum || '';
+    const hierarchyNumSpan = document.createElement('span');
+    hierarchyNumSpan.className = 'hierarchy-num-text';
+    hierarchyNumSpan.textContent = item.hierarchyNum || '';
+    hierarchyNumCell.appendChild(hierarchyNumSpan);
+    const actionsDiv = document.createElement('div');
+    actionsDiv.className = 'item-actions item-actions-overlay';
+    const isThisRowInSwap = appState.swapMode && appState.swapItemId === item.id;
+    if (isThisRowInSwap) {
+        const cancelSwapBtn = document.createElement('button');
+        cancelSwapBtn.className = 'action-btn cancel-swap-btn-row';
+        cancelSwapBtn.textContent = 'Cancel Swap';
+        cancelSwapBtn.draggable = false;
+        cancelSwapBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            cancelSwap();
+        });
+        actionsDiv.appendChild(cancelSwapBtn);
+    } else if (item.parentId !== null && item.level > 0) {
+        const swapBtn = document.createElement('button');
+        swapBtn.className = 'action-btn swap-btn';
+        swapBtn.textContent = 'Swap';
+        swapBtn.draggable = false;
+        swapBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            initiateSwap(item.id);
+        });
+        actionsDiv.appendChild(swapBtn);
+    }
+    const deleteBtn = document.createElement('button');
+    deleteBtn.className = 'action-btn delete-btn';
+    deleteBtn.innerHTML = '🗑️';
+    deleteBtn.title = 'Delete';
+    deleteBtn.draggable = false;
+    deleteBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        deleteItem(item.id);
+    });
+    deleteBtn.addEventListener('mousedown', (e) => e.stopPropagation());
+    actionsDiv.appendChild(deleteBtn);
+    hierarchyNumCell.appendChild(actionsDiv);
     row.appendChild(hierarchyNumCell);
     
     // Template classification column (only in template mode)
@@ -1248,47 +1526,6 @@ function createBomRow(item) {
     classCell.className = 'col-classification';
     classCell.textContent = item.classification;
     row.appendChild(classCell);
-    
-    // Actions (hover)
-    const actionsCell = document.createElement('td');
-    const actionsDiv = document.createElement('div');
-    actionsDiv.className = 'item-actions';
-    
-    // Swap button - only show for non-top-level items
-    if (item.parentId !== null && item.level > 0) {
-        const swapBtn = document.createElement('button');
-        swapBtn.className = 'action-btn swap-btn';
-        swapBtn.textContent = 'Swap';
-        swapBtn.draggable = false; // Prevent button from blocking row drag
-        swapBtn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            initiateSwap(item.id);
-        });
-        actionsDiv.appendChild(swapBtn);
-    }
-    
-    // Delete button - show for all items
-    const deleteBtn = document.createElement('button');
-    deleteBtn.className = 'action-btn delete-btn';
-    deleteBtn.innerHTML = '🗑️';
-    deleteBtn.title = 'Delete';
-    deleteBtn.draggable = false; // Prevent button from blocking row drag
-    deleteBtn.addEventListener('click', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        console.log('Delete button clicked for item:', item.id);
-        deleteItem(item.id);
-    });
-    
-    // Also add mousedown to test if button is receiving events
-    deleteBtn.addEventListener('mousedown', (e) => {
-        e.stopPropagation();
-        console.log('Delete button mousedown for item:', item.id);
-    });
-    actionsDiv.appendChild(deleteBtn);
-    
-    actionsCell.appendChild(actionsDiv);
-    row.appendChild(actionsCell);
     
     // Strategy 3: Make row draggable, but handlers will be delegated to tbody
     row.draggable = true;
@@ -1621,8 +1858,12 @@ function createSearchResultItem(item) {
     div.className = 'search-result-item';
     div.dataset.itemId = item.id;
     div.draggable = true;
-    
+    if (appState.itemDetailsVisible && appState.selectedItemForDetails && appState.selectedItemForDetails.id === item.id) {
+        div.classList.add('selected-details');
+    }
+    div.style.position = 'relative';
     div.innerHTML = `
+        <button type="button" class="search-result-add-btn" title="Add to BOM" aria-label="Add to BOM" draggable="false">+</button>
         <div class="search-result-header">
             <div class="search-result-icon">IMG</div>
             <div class="search-result-number">${item.descriptor.substring(0, 4)}</div>
@@ -1654,8 +1895,23 @@ function createSearchResultItem(item) {
         </div>
     `;
     
-    // Drag handlers
+    // Plus button: add to BOM (fulfill unfilled classification or add to bottom)
+    const addBtn = div.querySelector('.search-result-add-btn');
+    if (addBtn) {
+        addBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const fulfillClassification = appState.templateMode ? appState.selectedUnfilledClassification : null;
+            addSearchItemToBom(item, { fulfillClassification: fulfillClassification || undefined });
+        });
+    }
+
+    // Drag handlers (don't start drag when clicking the plus button)
     div.addEventListener('dragstart', (e) => {
+        if (e.target.closest('.search-result-add-btn')) {
+            e.preventDefault();
+            return;
+        }
         console.log('[DRAG START] Search item:', item.id, item.descriptor);
         
         e.dataTransfer.setData('text/plain', item.id);
@@ -1691,12 +1947,18 @@ function createSearchResultItem(item) {
         });
     });
     
-    // Click handler for swap mode
+    // Click handler: swap mode takes precedence; otherwise if Item Details on, show in pane
     div.addEventListener('click', (e) => {
         e.stopPropagation();
         if (appState.swapMode && appState.swapItemId) {
             console.log('Search result clicked in swap mode, swapping item:', appState.swapItemId, 'with:', item.descriptor);
             swapItem(appState.swapItemId, item);
+            return;
+        }
+        if (appState.itemDetailsVisible) {
+            appState.selectedItemForDetails = item;
+            renderItemDetailsPane();
+            updateDetailsSelectionUI();
         }
     });
     
@@ -1712,23 +1974,9 @@ function createSearchResultItem(item) {
     return div;
 }
 
-// Perform Search
+// Perform Search (apply query and swap/unfilled filters)
 function performSearch() {
-    const query = document.getElementById('searchInput').value.toLowerCase();
-    const filter = document.querySelector('input[name="filter"]:checked').value;
-    
-    let filtered = appState.searchItems;
-    
-    if (query) {
-        filtered = filtered.filter(item => 
-            item.descriptor.toLowerCase().includes(query) ||
-            item.dmsId.toString().includes(query) ||
-            item.classification.toLowerCase().includes(query)
-        );
-    }
-    
-    // Filter by latest/all/working (simplified - just use all for demo)
-    appState.filteredSearchItems = filtered;
+    applySearchFilters();
     renderSearchResults();
 }
 
@@ -1812,6 +2060,10 @@ function addUnfilledTemplateRows() {
             emptyCell4.className = 'col-dmsid';
             row.appendChild(emptyCell4);
             
+            const emptyCellUom = document.createElement('td');
+            emptyCellUom.className = 'col-uom';
+            row.appendChild(emptyCellUom);
+            
             const emptyCell5 = document.createElement('td');
             emptyCell5.className = 'col-quantity';
             row.appendChild(emptyCell5);
@@ -1827,10 +2079,6 @@ function addUnfilledTemplateRows() {
             const emptyCell8 = document.createElement('td');
             emptyCell8.className = 'col-classification';
             row.appendChild(emptyCell8);
-            
-            const emptyCell9 = document.createElement('td');
-            emptyCell9.className = 'col-actions';
-            row.appendChild(emptyCell9);
             
             tbody.appendChild(row);
         }
@@ -1976,14 +2224,15 @@ function handleTemplateDrop(draggedId, templateItem) {
                 urn: searchItem.urn,
                 dmsId: searchItem.dmsId,
                 quantity: 1,
+                uom: searchItem.uom || 'EACH',
                 partCost: searchItem.partCost,
                 factoryCost: searchItem.factoryCost,
                 classification: searchItem.classification,
                 parentId: null,
                 level: 0,
-                order: maxRootOrder + 1, // Strategy 1: Set order
+                order: maxRootOrder + 1,
                 hasChanged: true,
-                deviatedFromTemplate: deviatedFromTemplate // Use helper function result
+                deviatedFromTemplate: deviatedFromTemplate
             };
             appState.bomItems.push(newItem);
             trackItemAdded(newItem);
@@ -2007,21 +2256,69 @@ function handleTemplateDrop(draggedId, templateItem) {
     }
 }
 
-// Search by Classification
+// Search by Classification (e.g. when user clicks unfilled template cell)
 function searchByClassification(classification) {
     document.getElementById('searchInput').value = classification;
-    // Filter search results by classification
-    appState.filteredSearchItems = appState.searchItems.filter(item => 
-        item.classification === classification
-    );
+    appState.selectedUnfilledClassification = classification;
+    applySearchFilters();
     renderSearchResults();
-    // Highlight search sidebar
     const sidebar = document.getElementById('searchSidebar');
-    sidebar.classList.add('highlight');
-    setTimeout(() => {
-        sidebar.classList.remove('highlight');
-    }, 3000);
-    sidebar.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    if (sidebar) {
+        sidebar.classList.add('highlight');
+        setTimeout(() => sidebar.classList.remove('highlight'), 3000);
+        sidebar.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+}
+
+// Apply search box query and optional swap/unfilled classification filter; set filteredSearchItems
+function applySearchFilters() {
+    const query = (document.getElementById('searchInput') && document.getElementById('searchInput').value) ? document.getElementById('searchInput').value.toLowerCase() : '';
+    let filtered = appState.searchItems;
+    if (query) {
+        filtered = filtered.filter(item =>
+            item.descriptor.toLowerCase().includes(query) ||
+            (item.dmsId && item.dmsId.toString().includes(query)) ||
+            (item.classification && item.classification.toLowerCase().includes(query))
+        );
+    }
+    if (appState.swapMode && appState.swapClassificationFilter) {
+        filtered = filtered.filter(item => item.classification === appState.swapClassificationFilter);
+    }
+    appState.filteredSearchItems = filtered;
+}
+
+// Add search item to BOM: fulfill unfilled classification bucket or add as root at bottom (deviated if applicable)
+function addSearchItemToBom(searchItem, options) {
+    options = options || {};
+    const fulfillClassification = options.fulfillClassification || (appState.templateMode ? appState.selectedUnfilledClassification : null);
+    const matchesUnfilled = fulfillClassification && searchItem.classification === fulfillClassification;
+    const deviatedFromTemplate = matchesUnfilled ? false : checkIfDeviatedFromTemplate(searchItem);
+
+    pushUndo();
+    const rootItems = appState.bomItems.filter(i => !i.parentId);
+    const maxRootOrder = rootItems.length > 0 ? Math.max(...rootItems.map(r => (r.order !== undefined ? r.order : 0))) : -1;
+    const newItem = {
+        id: `bom-${appState.nextId++}`,
+        descriptor: searchItem.descriptor,
+        urn: searchItem.urn,
+        dmsId: searchItem.dmsId,
+        quantity: 1,
+        uom: searchItem.uom || 'EACH',
+        partCost: searchItem.partCost,
+        factoryCost: searchItem.factoryCost,
+        classification: searchItem.classification,
+        parentId: null,
+        level: 0,
+        order: maxRootOrder + 1,
+        hasChanged: true,
+        deviatedFromTemplate: deviatedFromTemplate
+    };
+    appState.bomItems.push(newItem);
+    trackItemAdded(newItem);
+    markItemChanged(newItem.id);
+    updateCosts();
+    renderBomTable();
+    renderSearchResults();
 }
 
 // Promote Template Item (skipUndo: true when called from promoteAllUnfilled so batch is one undo)
@@ -2131,19 +2428,41 @@ function handleCreateItem(e) {
 // Swap Functionality
 function initiateSwap(itemId) {
     console.log('Initiating swap for item:', itemId);
+    const item = appState.bomItems.find(i => i.id === itemId);
     appState.swapMode = true;
     appState.swapItemId = itemId;
+    appState.swapClassificationFilter = item && item.classification ? item.classification : null;
     
-    // Highlight search sidebar
     const sidebar = document.getElementById('searchSidebar');
     if (sidebar) {
         sidebar.classList.add('highlight');
-        console.log('Search sidebar highlighted');
     }
-    
-    // Re-render to show visual feedback
+    applySearchFilters();
     renderBomTable();
-    renderSearchResults(); // Re-render search results to show swap-target class
+    renderSearchResults();
+    updateCancelSwapButton();
+}
+
+function cancelSwap() {
+    appState.swapMode = false;
+    appState.swapItemId = null;
+    appState.swapClassificationFilter = null;
+    const sidebar = document.getElementById('searchSidebar');
+    if (sidebar) sidebar.classList.remove('highlight');
+    applySearchFilters();
+    renderBomTable();
+    renderSearchResults();
+    updateCancelSwapButton();
+}
+
+function updateCancelSwapButton() {
+    const hint = document.getElementById('searchSwapHint');
+    if (hint) {
+        hint.style.display = appState.swapMode && appState.swapClassificationFilter ? 'block' : 'none';
+        if (appState.swapClassificationFilter) {
+            hint.textContent = 'Showing same classification for swap: ' + appState.swapClassificationFilter;
+        }
+    }
 }
 
 function swapItem(itemId, replacementItem) {
@@ -2169,15 +2488,16 @@ function swapItem(itemId, replacementItem) {
     
     appState.swapMode = false;
     appState.swapItemId = null;
+    appState.swapClassificationFilter = null;
     
     const sidebar = document.getElementById('searchSidebar');
-    if (sidebar) {
-        sidebar.classList.remove('highlight');
-    }
+    if (sidebar) sidebar.classList.remove('highlight');
     
     updateCosts();
+    applySearchFilters();
     renderBomTable();
-    renderSearchResults(); // Re-render to remove swap-target class
+    renderSearchResults();
+    updateCancelSwapButton();
     console.log('Swap completed successfully');
 }
 
@@ -2232,6 +2552,7 @@ function markItemChanged(itemId) {
 function trackItemAdded(item) {
     appState.changes.added.push({
         id: item.id,
+        parentId: item.parentId != null ? item.parentId : undefined,
         descriptor: item.descriptor,
         classification: item.classification,
         quantity: item.quantity,
@@ -2243,6 +2564,7 @@ function trackItemAdded(item) {
 function trackItemRemoved(item) {
     appState.changes.removed.push({
         id: item.id,
+        parentId: item.parentId != null ? item.parentId : undefined,
         descriptor: item.descriptor,
         classification: item.classification,
         quantity: item.quantity,
@@ -2297,6 +2619,8 @@ function trackHierarchyChange(itemId, oldParentId, newParentId) {
     appState.changes.hierarchyChanged.push({
         id: itemId,
         descriptor: item.descriptor,
+        oldParentId: oldParentId || null,
+        newParentId: newParentId || null,
         oldParent: oldParent ? oldParent.descriptor : 'Root',
         newParent: newParent ? newParent.descriptor : 'Root'
     });
@@ -2317,6 +2641,106 @@ function trackItemSwapped(itemId, oldDescriptor, newDescriptor) {
         oldDescriptor: oldDescriptor,
         newDescriptor: newDescriptor
     });
+}
+
+// ----- Edited subassemblies (for commit summary) -----
+function getSubtreeIds(parentId, items) {
+    const ids = new Set([parentId]);
+    function addChildren(pid) {
+        items.filter(function (i) { return i.parentId === pid; }).forEach(function (i) {
+            ids.add(i.id);
+            addChildren(i.id);
+        });
+    }
+    addChildren(parentId);
+    return ids;
+}
+
+function getEditedSubassemblies() {
+    const items = appState.bomItems;
+    const parentIds = new Set(items.map(function (i) { return i.parentId; }).filter(Boolean));
+    const edited = [];
+
+    parentIds.forEach(function (subId) {
+        const subtree = getSubtreeIds(subId, items);
+        const sub = items.find(function (i) { return i.id === subId; });
+        if (!sub) return;
+
+        let touched = false;
+        (appState.changes.removed || []).forEach(function (r) {
+            if (r.parentId != null && subtree.has(r.parentId)) touched = true;
+            if (subtree.has(r.id)) touched = true;
+        });
+        if (touched) { edited.push(sub); return; }
+
+        (appState.changes.added || []).forEach(function (a) {
+            if (a.parentId != null && subtree.has(a.parentId)) touched = true;
+        });
+        if (touched) { edited.push(sub); return; }
+
+        (appState.changes.hierarchyChanged || []).forEach(function (h) {
+            if ((h.oldParentId != null && subtree.has(h.oldParentId)) ||
+                (h.newParentId != null && subtree.has(h.newParentId)) ||
+                subtree.has(h.id)) touched = true;
+        });
+        if (touched) { edited.push(sub); return; }
+
+        (appState.changes.quantityChanged || []).forEach(function (q) {
+            if (subtree.has(q.id)) touched = true;
+        });
+        if (touched) edited.push(sub);
+    });
+
+    return edited;
+}
+
+function getItemDepth(itemId, items) {
+    var d = 0;
+    var item = items.find(function (i) { return i.id === itemId; });
+    while (item && item.parentId) {
+        d++;
+        item = items.find(function (i) { return i.id === item.parentId; });
+    }
+    return d;
+}
+
+function cloneSubtree(oldId, items, newParentId, nextIdRef) {
+    var idMap = {};
+    var result = [];
+    function cloneOne(id, parentId) {
+        var it = items.find(function (i) { return i.id === id; });
+        if (!it) return;
+        var newId = 'bom-' + (nextIdRef.nextId++);
+        idMap[id] = newId;
+        var copy = JSON.parse(JSON.stringify(it));
+        copy.id = newId;
+        copy.parentId = parentId;
+        copy.hasChanged = false;
+        result.push(copy);
+        items.filter(function (i) { return i.parentId === id; }).forEach(function (child) {
+            cloneOne(child.id, newId);
+        });
+    }
+    cloneOne(oldId, newParentId);
+    return result;
+}
+
+function applyCreateNewSubassemblies(selectedSubassemblyIds) {
+    if (!selectedSubassemblyIds || selectedSubassemblyIds.length === 0) return;
+    var items = appState.bomItems;
+    var nextIdRef = { nextId: appState.nextId };
+    var depthOrder = selectedSubassemblyIds.slice().sort(function (a, b) {
+        return getItemDepth(b, items) - getItemDepth(a, items);
+    });
+    depthOrder.forEach(function (subId) {
+        var sub = items.find(function (i) { return i.id === subId; });
+        if (!sub) return;
+        var subtreeOldIds = getSubtreeIds(subId, items);
+        var newItems = cloneSubtree(subId, items, sub.parentId, nextIdRef);
+        appState.bomItems = appState.bomItems.filter(function (i) { return !subtreeOldIds.has(i.id); });
+        newItems.forEach(function (n) { appState.bomItems.push(n); });
+    });
+    if (nextIdRef.nextId > appState.nextId) appState.nextId = nextIdRef.nextId;
 }
 
 // Commit Flow
@@ -2364,6 +2788,38 @@ function showCommitModal() {
         summaryDiv.appendChild(section);
     }
     
+    // Edited subassemblies: list with "Create new subassembly" checkboxes
+    const editedSubs = getEditedSubassemblies();
+    if (editedSubs.length > 0) {
+        const section = document.createElement('div');
+        section.className = 'change-section edited-subassemblies-section';
+        const h3 = document.createElement('h3');
+        h3.textContent = 'Edited subassemblies';
+        section.appendChild(h3);
+        const p = document.createElement('p');
+        p.className = 'edited-subassemblies-hint';
+        p.textContent = 'Select subassemblies where a new subassembly should be created and added to the BOM instead of modifying the existing one.';
+        section.appendChild(p);
+        const list = document.createElement('div');
+        list.className = 'edited-subassemblies-list';
+        editedSubs.forEach(function (sub) {
+            const row = document.createElement('label');
+            row.className = 'edited-subassembly-row';
+            const cb = document.createElement('input');
+            cb.type = 'checkbox';
+            cb.name = 'createNewSubassembly';
+            cb.value = sub.id;
+            cb.className = 'create-new-subassembly-cb';
+            row.appendChild(cb);
+            const text = document.createElement('span');
+            text.textContent = sub.descriptor + (sub.urn ? ' (' + sub.urn + ')' : '');
+            row.appendChild(text);
+            list.appendChild(row);
+        });
+        section.appendChild(list);
+        summaryDiv.appendChild(section);
+    }
+    
     if (summaryDiv.children.length === 0) {
         summaryDiv.innerHTML = '<p style="text-align: center; color: #999;">No changes to commit</p>';
     }
@@ -2391,7 +2847,7 @@ function createChangeSection(title, items) {
 }
 
 function handleCommit() {
-    const totalChanges = 
+    var totalChanges =
         appState.changes.added.length +
         appState.changes.removed.length +
         appState.changes.quantityChanged.length +
@@ -2403,7 +2859,12 @@ function handleCommit() {
         return;
     }
     
-    const progressDiv = document.getElementById('commitProgress');
+    var createNewCbs = document.querySelectorAll('input.create-new-subassembly-cb:checked');
+    var selectedIds = [];
+    createNewCbs.forEach(function (cb) { selectedIds.push(cb.value); });
+    applyCreateNewSubassemblies(selectedIds);
+    
+    var progressDiv = document.getElementById('commitProgress');
     const progressText = document.getElementById('progressText');
     const progressFill = document.getElementById('progressFill');
     

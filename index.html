@@ -71,6 +71,11 @@
                     <span class="column-tag">Classification</span>
                 </div>
                 <span class="columns-hint">Hold Ctrl/Cmd to select multiple columns</span>
+                <div class="bom-filter-controls">
+                    <button type="button" class="filters-btn" id="bomFiltersBtn" title="Show column filters">Filters</button>
+                    <button type="button" class="clear-filters-btn" id="bomClearFiltersBtn" title="Clear all filters" style="display: none;">Clear Filters</button>
+                    <span id="bomViewingStatus" class="bom-viewing-status" aria-live="polite"></span>
+                </div>
             </div>
             
             <div class="bom-table-container">
@@ -88,6 +93,7 @@
                             <th class="col-factorycost">Factory Cost</th>
                             <th class="col-classification">Classification</th>
                         </tr>
+                        <tr id="bomFilterRow" class="bom-filter-row" style="display: none;" aria-hidden="true"></tr>
                     </thead>
                     <tbody id="bomTableBody">
                         <!-- BOM items will be rendered here -->
@@ -100,6 +106,7 @@
         <div class="search-sidebar" id="searchSidebar">
             <div class="search-header">
                 <h3>Search Items</h3>
+                <p class="search-swap-hint" id="searchSwapHint" style="display: none; font-size: 12px; color: #999; margin: 0 0 8px 0;"></p>
                 <input type="text" class="search-input" id="searchInput" placeholder="Search items...">
                 <div class="search-filters">
                     <label><input type="radio" name="filter" value="latest" checked> Latest</label>
